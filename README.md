@@ -1,0 +1,15 @@
+# feder-laptop
+
+Eigene Laptop-Apps für Fedora (GNOME). Die Dateien liegen im Ordner **dist**.
+Control schaut dort jeden Abend nach und bietet neue Versionen als Update an.
+
+| App | Datei in dist | Installation |
+|---|---|---|
+| Control (Updates, Geräte, Rollback, Autostart, Speicher) | `control-VERSION-installieren.sh` | `bash control-VERSION-installieren.sh` |
+| Notes (Notizen und Aufgaben) | `feder-note-VERSION-1.fc45.noarch.rpm` | `sudo dnf install ./feder-note-….rpm` |
+| Tresor (verschlüsselter Ordner mit rclone) | `tresor-VERSION-installieren.sh` | `bash tresor-VERSION-installieren.sh` |
+| FaceID (Oberfläche für Howdy) | `faceid-VERSION-installieren.sh` | `bash faceid-VERSION-installieren.sh` |
+
+Die Installer fragen einmal nach dem Passwort (für die Teile, die Administratorrechte brauchen).
+Entfernen geht jeweils mit `--entfernen`.
+
