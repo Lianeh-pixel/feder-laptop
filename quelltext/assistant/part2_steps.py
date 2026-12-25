@@ -391,8 +391,6 @@ def build_steps():
              'Öffnet und schließt deinen verschlüsselten Ordner. Wartet, bis du unter Cloud einen Ordner verschlüsselt hast.',
              chk_tresor_app, lambda: feder_term_job('Tresor', r'^tresor-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-tresor']))
-    add(Step('sushi', A, 'Schnellvorschau', 'L', 'Datei in Files markieren und Leertaste drücken, dann siehst du sie sofort.',
-             chk_app(None, ('sushi',)), lambda: [Job('root', 'Schnellvorschau wird installiert', ['dnf-install', 'sushi'])]))
     add(Step('mission', A, 'Mission Center', 'L', 'Task-Manager für Prozesse und Auslastung.', chk_app('io.missioncenter.MissionCenter'),
              lambda: flatpak_job('io.missioncenter.MissionCenter', 'Mission Center'), open_cmd=open_flatpak('io.missioncenter.MissionCenter')))
     add(Step('proton', A, 'Proton Mail', 'L', 'E-Mail-App von Proton.', chk_app('me.proton.Mail', ('proton-mail',)),
@@ -465,4 +463,4 @@ TEST_STATUS = {
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'burn': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
     'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
-    'akku': 'offen', 'drucker': 'offen', 'sushi': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'drucker': 'offen', 'tiling': 'offen'}
