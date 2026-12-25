@@ -1,0 +1,80 @@
+#!/usr/bin/python3
+# Printer: Aufgaben, die Administratorrechte brauchen. Wird nur über pkexec aufgerufen.
+# Fest vorgegebene Aufgaben, Eingaben werden streng geprüft.
+import re, subprocess, sys
+
+NAME = re.compile(r'^[A-Za-z0-9_-]{1,60}$')
+URI = re.compile(r'^(ipps?|dnssd)://[A-Za-z0-9._~:/?#@!$&\'()*+,;=%-]+$')
+
+
+def fail(msg, code=2):
+    print(msg)
+    sys.exit(code)
+
+
+def run(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def main(a):
+    if not a:
+        fail('Keine Aufgabe')
+    task = a[0]
+    if task == 'add' and len(a) == 3:
+        name, uri = a[1], a[2]
+        if not NAME.match(name) or not URI.match(uri):
+            fail('Ungültiger Name oder Adresse')
+        code, out = run(['lpadmin', '-p', name, '-E', '-v', uri, '-m', 'everywhere'])
+        if code != 0:
+            fail('Der Drucker kann kein IPP Everywhere: ' + (out.splitlines()[-1] if out else ''))
+        run(['cupsenable', name])
+        run(['cupsaccept', name])
+        print('ok')
+    elif task == 'add-usb' and len(a) == 2:
+        name = a[1]
+        if not NAME.match(name):
+            fail('Ungültiger Name')
+        code, out = run(['lpinfo', '-l', '-v', '--include-schemes', 'usb'])
+        uri = mm = None
+        for block in re.split(r'\n(?=Device:)', out):
+            m = re.search(r'uri = (usb://\S+)', block)
+            if m:
+                uri = m.group(1)
+                m2 = re.search(r'make-and-model = (.+)', block)
+                mm = m2.group(1).strip() if m2 else ''
+                break
+        if not uri:
+            fail('Kein USB-Drucker gefunden. Ist er eingeschaltet und eingesteckt?')
+        driver = None
+        if mm:
+            code, out = run(['lpinfo', '--make-and-model', mm, '-m'])
+            for line in out.splitlines():
+                if line.strip() and not line.startswith('lpinfo'):
+                    driver = line.split()[0]
+                    break
+        if not driver:
+            fail(f'Für „{mm or "diesen Drucker"}“ fehlt ein Treiber. Einstellungen → Drucker kann helfen.')
+        code, out = run(['lpadmin', '-p', name, '-E', '-v', uri, '-m', driver])
+        if code != 0:
+            fail(out.splitlines()[-1] if out else 'lpadmin ist fehlgeschlagen')
+        print('ok')
+    elif task == 'remove' and len(a) == 2:
+        if not NAME.match(a[1]):
+            fail('Ungültiger Name')
+        code, out = run(['lpadmin', '-x', a[1]])
+        if code != 0:
+            fail(out.splitlines()[-1] if out else 'Entfernen ist fehlgeschlagen')
+        print('ok')
+    elif task == 'resume' and len(a) == 2:
+        if not NAME.match(a[1]):
+            fail('Ungültiger Name')
+        run(['cupsenable', a[1]])
+        run(['cupsaccept', a[1]])
+        print('ok')
+    else:
+        fail('Unbekannte Aufgabe')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

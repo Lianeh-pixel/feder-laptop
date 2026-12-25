@@ -1,0 +1,2258 @@
+#!/usr/bin/python3
+# Printer (Feder Printer): Drucker verbinden, Toner, Scannen und Drucken auf Lias Laptop (Fedora, GNOME).
+# Läuft lokal. Drucken über CUPS (lp, IPP Everywhere), Toner über IPP (ipptool), Scannen über SANE (scanimage, eSCL/airscan).
+# Was Administratorrechte braucht (Drucker hinzufügen/entfernen, Drucker fortsetzen), läuft über den Helfer per pkexec.
+# Design: „Printer-Entwurf-2“ (hell, Feder-Verlauf oben, ruhig, Druckansicht 06e mit Symbolen).
+import warnings
+warnings.filterwarnings('ignore', category=DeprecationWarning)
+import gi, os, re, sys, json, glob, math, time, shutil, threading, subprocess, datetime, tempfile
+gi.require_version('Gtk', '4.0')
+gi.require_version('Adw', '1')
+gi.require_version('GdkPixbuf', '2.0')
+from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
+import cairo
+try:
+    gi.require_version('Poppler', '0.18')
+    from gi.repository import Poppler
+except (ValueError, ImportError):
+    Poppler = None
+
+APP_ID = 'io.github.lianehpixel.FederPrinter'
+VERSION = '1.0.0'
+HELPER = '/usr/libexec/feder-printer-helper'
+HOME = os.path.expanduser('~')
+CONF_DIR = os.path.join(HOME, '.config', 'feder-printer')
+CONF_FILE = os.path.join(CONF_DIR, 'einstellungen.json')
+TEST = os.environ.get('FEDER_PRINTER_TEST', '')  # nur für Bildschirmfotos: zeigt eine Ansicht mit Beispielwerten
+
+# ---------------------------------------------------------------- Farben (wie Control und FaceID)
+BG = (0xF7, 0xF9, 0xF8)
+P, R, O, K = '#17777C', '#BE425F', '#B07D1A', '#1F2B2D'
+COL = {'petrol': P, 'rasp': R, 'ocher': O, 'text': K, 'grey': '#8A9898', 'muted': '#5D6D6E'}
+BLOBS = [((214, 78, 112), .72, 560, 540, 1.00, 0.00), ((206, 160, 72), .60, 440, 380, 0.68, -0.08),
+         ((44, 170, 122), .72, 460, 400, 0.36, -0.06), ((20, 140, 146), .85, 560, 560, 0.00, 0.00)]
+FADE = [(0, 1), (.25, .84), (.5, .5), (.75, .16), (1, 0)]
+
+CSS = b'''
+window.printer { background: none; color: #1F2B2D; font-family: Inter, "Adwaita Sans", sans-serif; }
+.frame { border-radius: 22px; background-color: #F7F9F8; }
+.frame stack, .frame scrolledwindow, .frame viewport { background: none; }
+.appname { font-size: 15px; font-weight: 600; color: #1F2B2D; }
+button.flat-icon { background: none; box-shadow: none; border: none; min-width: 34px; min-height: 34px; padding: 0; border-radius: 999px; }
+button.flat-icon:hover { background-color: rgba(31,43,45,.07); }
+.h1 { font-size: 30px; font-weight: 650; letter-spacing: -0.6px; color: #1F2B2D; }
+.lead { font-size: 15px; color: #46575A; }
+.fname { font-size: 17px; font-weight: 600; color: #1F2B2D; }
+.rowname { font-size: 17px; font-weight: 500; color: #1F2B2D; }
+.optname { font-size: 15.5px; font-weight: 500; color: #1F2B2D; }
+.small { font-size: 14px; font-weight: 400; color: #5D6D6E; }
+.small.strong { font-weight: 600; color: #1F2B2D; }
+.small.alert, .alert { color: #BE425F; }
+.note { font-size: 13px; color: #5D6D6E; }
+.sec { font-size: 12.5px; font-weight: 600; letter-spacing: .6px; color: #5D6D6E; }
+.pct { font-size: 54px; font-weight: 700; letter-spacing: -2px; color: #1F2B2D; }
+.pctsign { font-size: 17px; font-weight: 700; color: #1F2B2D; }
+.dim { opacity: .55; }
+.badge { font-size: 12px; font-weight: 600; color: #17777C; background: rgba(23,119,124,.10); padding: 2px 9px; border-radius: 999px; }
+button.tile { background: none; box-shadow: none; border: none; border-radius: 22px; padding: 12px 0 10px; }
+button.tile:hover { background-color: rgba(31,43,45,.045); }
+button.rowbtn { background: none; box-shadow: none; border: none; border-radius: 14px; padding: 0 10px; }
+button.rowbtn:hover { background-color: rgba(31,43,45,.045); }
+button.main, button.second { min-height: 52px; border-radius: 999px; font-size: 16px; font-weight: 600; box-shadow: none; border: none; padding: 0 20px; }
+button.main { background: #17777C; color: #FFFFFF; }
+button.main:hover { background: #136a6e; }
+button.main:disabled { background: rgba(23,119,124,.45); color: #FFFFFF; }
+button.second { background: rgba(31,43,45,.13); color: #1F2B2D; }
+button.second:hover { background: rgba(31,43,45,.18); }
+button.link { background: none; box-shadow: none; border: none; padding: 4px 6px; min-height: 0; color: #5D6D6E; font-size: 14px; }
+button.link:hover { color: #1F2B2D; }
+menubutton.value > button, button.value { background: none; box-shadow: none; border: none; padding: 4px 8px; min-height: 0;
+  border-radius: 10px; font-size: 15px; font-weight: 500; color: #1F2B2D; }
+menubutton.value > button:hover, button.value:hover { background-color: rgba(31,43,45,.06); }
+menubutton.value > button:disabled { color: #8A9898; }
+popover.choices > contents { background: #FFFFFF; border-radius: 18px; padding: 8px; box-shadow: 0 14px 40px rgba(31,43,45,.18); border: none; }
+popover.choices > arrow { background: none; border: none; }
+button.choice { background: none; box-shadow: none; border: none; border-radius: 12px; padding: 9px 12px; min-height: 0;
+  font-size: 15px; font-weight: 500; color: #1F2B2D; }
+button.choice:hover { background-color: rgba(31,43,45,.05); }
+button.choice.on { background-color: rgba(23,119,124,.08); }
+switch { min-width: 46px; min-height: 27px; padding: 0; border: none; border-radius: 999px; background: #CFD8D7; box-shadow: none; outline: none; }
+switch:checked { background: #1F8F94; }
+switch > slider { min-width: 21px; min-height: 21px; margin: 3px; border-radius: 999px; background: #FFFFFF; border: none; box-shadow: none; }
+switch > image { color: transparent; }
+.seg { background: rgba(31,43,45,.08); border-radius: 999px; padding: 3px; }
+.seg button { background: none; box-shadow: none; border: none; border-radius: 999px; padding: 5px 14px; min-height: 0; font-size: 14px; font-weight: 500; color: #46575A; }
+.seg button.on { background: #FFFFFF; color: #1F2B2D; font-weight: 600; box-shadow: 0 1px 3px rgba(31,43,45,.12); }
+entry.line { background: none; border: none; box-shadow: none; outline: none; border-radius: 0; border-bottom: 2px solid #1B8C91;
+  font-size: 16px; color: #1F2B2D; padding: 4px 0; min-height: 28px; caret-color: #1B8C91; }
+progressbar.thin trough { min-height: 8px; border-radius: 4px; background: rgba(31,43,45,.10); border: none; }
+progressbar.thin progress { min-height: 8px; border-radius: 4px; background: #17777C; border: none; }
+alertdialog button.destructive-action { color: #BE425F; background: rgba(190,66,95,.12); }
+'''
+
+# ---------------------------------------------------------------- Linien-Symbole (viewBox 24)
+GLYPHS = {
+    'back': '<path d="M15 6l-6 6 6 6"/>', 'close': '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    'check': '<path d="M5 12.5l4.5 4.5L19 7.5"/>', 'chev': '<path d="M9.5 6l6 6-6 6"/>', 'down': '<path d="M6 9.5l6 6 6-6"/>',
+    'printer': '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="8" rx="2"/><path d="M7 14h10v6H7z"/>',
+    'scan': '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/>',
+    'list': '<path d="M9 7h11M9 12h11M9 17h11"/><circle cx="4.8" cy="7" r=".9"/><circle cx="4.8" cy="12" r=".9"/><circle cx="4.8" cy="17" r=".9"/>',
+    'wifi': '<path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.7a7.6 7.6 0 0 1 11 0M9.5 15.8a3.3 3.3 0 0 1 5 0"/><circle cx="12" cy="18.6" r=".8"/>',
+    'usb': '<path d="M12 3v15M12 18a2 2 0 1 0 0 .01M8 8l4-4 4 4M7 11v2l5 3M17 10v3l-5 3"/>',
+    'file': '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 6 20V4a.5.5 0 0 1 .5-.5z"/><path d="M14 3.5V8h4"/>',
+    'plus': '<path d="M12 5v14M5 12h14"/>', 'paper': '<path d="M6 4h12v16H6z"/><path d="M9 9h6M9 13h6"/>',
+    'alert': '<path d="M12 8v5"/><circle cx="12" cy="16.5" r=".9"/><circle cx="12" cy="12" r="8.5"/>',
+    'folder': '<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/>',
+    'cloud': '<path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A5.8 5.8 0 0 0 6.6 10.6 4 4 0 0 0 7.5 18.5z"/>',
+    'leaf': '<path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19l7-7"/>',
+    'copies': '<rect x="8" y="3.5" width="11" height="14" rx="1.8"/><path d="M5 7v11.5A2 2 0 0 0 7 20.5h8"/>',
+    'pages': '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 6 20V4a.5.5 0 0 1 .5-.5z"/><path d="M9 12h6M9 15.5h6"/>',
+    'grid': '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    'palette': '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.9 1.4-1.9-.5-1.2.3-2.4 1.6-2.4h1.6a3.9 3.9 0 0 0 3.9-3.9c0-4.9-3.8-8.8-8.5-8.8z"/><circle cx="7.8" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="8" r="1"/>',
+    'spark': '<path d="M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8z"/><path d="M18.5 16v4M16.5 18h4"/>',
+    'size': '<rect x="5" y="3.5" width="14" height="17" rx="1.5"/><path d="M9 8h6"/>',
+    'layers': '<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/>',
+    'orient': '<rect x="7" y="3.5" width="10" height="13" rx="1.5"/><path d="M5 19.5h11M13.5 17.5l2.5 2-2.5 2"/>',
+    'scale': '<path d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6"/>',
+    'duplex': '<path d="M6 4h9l3 3v13H6z"/><path d="M9 4v16" stroke-dasharray="1.5 2"/>',
+    'rotate': '<path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4.5V8h-3.5"/>',
+    'trash': '<path d="M5 7h14M10 7V5h4v2M7 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h5.4a1.5 1.5 0 0 0 1.5-1.4L17 7"/>',
+    'star': '<path d="M12 4l2.4 5 5.4.7-4 3.7 1 5.4-4.8-2.6-4.8 2.6 1-5.4-4-3.7 5.4-.7z"/>',
+}
+GLYPH_W = {'check': 2, 'back': 2, 'close': 1.8, 'chev': 1.8, 'down': 2}
+
+PRINTER_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 120 104" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<rect x="30" y="8" width="60" height="34" rx="4" fill="#fff" stroke="{line}" stroke-width="2.4"/>
+<rect x="8" y="34" width="104" height="42" rx="10" fill="{body}"/>
+<circle cx="94" cy="48" r="3.2" fill="{led}"/>
+<rect x="28" y="62" width="64" height="38" rx="3" fill="#fff" stroke="{line}" stroke-width="2.4"/>
+<path d="M40 76h40M40 86h28" stroke="{paper}" stroke-width="2.4"/></svg>'''
+
+DROP = 'M12 3.5c3 3.6 5.5 6.6 5.5 9.8a5.5 5.5 0 0 1-11 0c0-3.2 2.5-6.2 5.5-9.8z'
+
+
+def drop_svg(pct, bunt, px):
+    """Toner-Tropfen: füllt sich mit dem Füllstand (unter 12 % leer). Farbe = diagonale Streifen Petrol, Ocker, Himbeere."""
+    lvl = 0 if pct is None or pct < 12 else min(pct, 100)
+    y = 18.8 - 15.3 * lvl / 100
+    if bunt:
+        defs = (f'<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="7" y1="18.5" x2="17" y2="6">'
+                f'<stop offset="0" stop-color="{P}"/><stop offset=".36" stop-color="{P}"/><stop offset=".36" stop-color="{O}"/>'
+                f'<stop offset=".64" stop-color="{O}"/><stop offset=".64" stop-color="{R}"/><stop offset="1" stop-color="{R}"/></linearGradient>')
+        paint = 'url(#g)'
+    else:
+        defs, paint = '', K
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="0 0 24 24" fill="none"><defs>{defs}'
+            f'<clipPath id="c"><path d="{DROP}"/></clipPath></defs><rect x="0" y="{y:.2f}" width="24" height="24" fill="{paint}" clip-path="url(#c)"/>'
+            f'<path d="{DROP}" stroke="{paint}" stroke-width="1.7" stroke-linejoin="round"/></svg>')
+
+
+# ---------------------------------------------------------------- Hilfen
+def run(cmd, timeout=60, inp=None, env=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, input=inp, env=env)
+        return r.returncode, (r.stdout + ('\n' + r.stderr if r.stderr else '')).strip()
+    except Exception as e:
+        return 1, str(e)
+
+
+def run_out(cmd, timeout=30):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=dict(os.environ, LC_ALL='C', LANG='C'))
+        return r.returncode, r.stdout
+    except Exception as e:
+        return 1, ''
+
+
+def helper(*args, timeout=180):
+    return run(['pkexec', HELPER, *args], timeout=timeout)
+
+
+def load_conf():
+    try:
+        return json.load(open(CONF_FILE))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_conf(c):
+    os.makedirs(CONF_DIR, exist_ok=True)
+    tmp = CONF_FILE + '.neu'
+    json.dump(c, open(tmp, 'w'), indent=2, ensure_ascii=False)
+    os.replace(tmp, CONF_FILE)
+
+
+def cloud_dir():
+    """Cloud-Ordner wie in Control (~/.config/feder-control/cloud.json), sonst ~/HiDrive."""
+    try:
+        d = json.load(open(os.path.join(HOME, '.config', 'feder-control', 'cloud.json'))).get('dir')
+    except (OSError, ValueError):
+        d = None
+    d = os.path.expanduser(d or '~/HiDrive')
+    return d if os.path.ismount(d) or (os.path.isdir(d) and os.listdir(d)) else None
+
+
+def default_scan_dir():
+    c = load_conf().get('scan_dir')
+    if c and os.path.isdir(c):
+        return c
+    cd = cloud_dir()
+    if cd:
+        return os.path.join(cd, 'Scans')
+    docs = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or os.path.join(HOME, 'Dokumente')
+    return os.path.join(docs, 'Scans')
+
+
+def nice_dir(d):
+    cd = cloud_dir()
+    if cd and d.startswith(cd):
+        return 'Cloud' + d[len(cd):].replace('/', ' / ', 1).replace('/', ' / ')
+    if d.startswith(HOME + '/'):
+        return d[len(HOME) + 1:].replace('/', ' / ')
+    return d
+
+
+def safe_name(s):
+    s = re.sub(r'[^A-Za-z0-9_-]+', '-', s).strip('-')
+    return (s or 'Drucker')[:60]
+
+
+# ---------------------------------------------------------------- Drucker (CUPS / IPP)
+STATE_TEXT = [  # (Grund aus printer-state-reasons, Titel, Hinweis, Symbol)
+    ('media-jam', 'Papierstau', 'Öffne den Drucker und entferne das Papier vorsichtig.', 'paper'),
+    ('media-empty', 'Papier ist leer', 'Lege Papier in die Kassette ein.', 'paper'),
+    ('media-needed', 'Papier ist leer', 'Lege Papier in die Kassette ein.', 'paper'),
+    ('door-open', 'Klappe ist offen', 'Schließe die Klappe am Drucker.', 'alert'),
+    ('cover-open', 'Klappe ist offen', 'Schließe die Klappe am Drucker.', 'alert'),
+    ('toner-empty', 'Toner ist leer', 'Setze eine neue Tonerkartusche ein.', 'alert'),
+    ('marker-supply-empty', 'Toner ist leer', 'Setze eine neue Tonerkartusche ein.', 'alert'),
+    ('input-tray-missing', 'Kassette fehlt', 'Schiebe die Papierkassette ganz ein.', 'paper'),
+]
+COLOR_NAMES = {'black': 'Schwarz', 'cyan': 'Cyan', 'magenta': 'Magenta', 'yellow': 'Gelb'}
+COLOR_HEX = {'#000000': 'black', '#00FFFF': 'cyan', '#FF00FF': 'magenta', '#FFFF00': 'yellow'}
+
+
+def parse_ipptool(out):
+    attrs = {}
+    for line in out.splitlines():
+        m = re.match(r'^\s+([a-z0-9-]+) \(([^)]+)\) = (.*)$', line)
+        if m and m.group(1) not in attrs:
+            attrs[m.group(1)] = m.group(3).strip()
+    return attrs
+
+
+def ipp_attrs(uri, timeout=8):
+    if not uri or not shutil.which('ipptool'):
+        return {}
+    code, out = run_out(['ipptool', '-T', str(timeout), '-tv', uri, 'get-printer-attributes.test'], timeout=timeout + 4)
+    return parse_ipptool(out) if 'printer-state' in out else {}
+
+
+def split_list(v):
+    if not v:
+        return []
+    return [x.strip() for x in re.split(r',(?![^{]*})', v) if x.strip()]
+
+
+def markers(attrs):
+    """Toner aus marker-names/levels/colors/types: [{'key','name','level','kind'}]."""
+    names = split_list(attrs.get('marker-names'))
+    levels = split_list(attrs.get('marker-levels'))
+    colors = split_list(attrs.get('marker-colors'))
+    types = split_list(attrs.get('marker-types'))
+    res = []
+    for i, n in enumerate(names):
+        try:
+            lv = int(levels[i])
+        except (IndexError, ValueError):
+            lv = -1
+        t = types[i] if i < len(types) else ''
+        c = (colors[i] if i < len(colors) else '').upper()
+        low = n.lower()
+        if t in ('opc', 'developer') or 'drum' in low or 'trommel' in low or 'opc' in low:
+            res.append({'key': 'drum', 'name': 'Trommel', 'level': lv, 'kind': 'drum'})
+            continue
+        if t and t not in ('toner', 'ink', 'ink-cartridge', 'toner-cartridge', 'inkCartridge', 'tonerCartridge'):
+            continue
+        key = COLOR_HEX.get(c[:7])
+        if not key:
+            for k in COLOR_NAMES:
+                if k in low or (k == 'black' and ('schwarz' in low or re.search(r'\bk\b', low))):
+                    key = k
+                    break
+        if key:
+            res.append({'key': key, 'name': COLOR_NAMES[key], 'level': lv, 'kind': 'toner'})
+    return res
+
+
+def read_lpoptions_default():
+    for p in (os.path.join(HOME, '.cups', 'lpoptions'), os.path.join(HOME, '.lpoptions')):
+        try:
+            for line in open(p):
+                m = re.match(r'^Default\s+([^\s/]+)', line)
+                if m:
+                    return m.group(1)
+        except OSError:
+            pass
+    code, out = run_out(['lpstat', '-d'])
+    m = re.search(r'destination: (\S+)', out)
+    return m.group(1) if m else None
+
+
+def cups_printers():
+    """Eingerichtete Drucker: [{'name','uri','info','temp'}]."""
+    res = {}
+    code, out = run_out(['lpstat', '-v'])
+    for line in out.splitlines():
+        m = re.match(r'^device for (\S+): (\S+)', line)
+        if m:
+            res[m.group(1)] = {'name': m.group(1), 'uri': m.group(2), 'temp': False}
+    code, out = run_out(['lpstat', '-l', '-e'])
+    for line in out.splitlines():
+        m = re.match(r'^(\S+)\s+(permanent|temporary)\s+(\S+)\s+(\S+)', line)
+        if m and m.group(1) not in res:
+            res[m.group(1)] = {'name': m.group(1), 'uri': m.group(4), 'temp': m.group(2) == 'temporary'}
+    for name, p in res.items():
+        code, out = run_out(['lpoptions', '-p', name])
+        opts = dict(re.findall(r"(\S+?)=('(?:[^']*)'|\S+)", out))
+        p['info'] = opts.get('printer-info', name).strip("'") or name
+        p['model'] = opts.get('printer-make-and-model', '').strip("'")
+        p['opts'] = opts
+    return list(res.values())
+
+
+def connection_of(uri):
+    if not uri:
+        return ''
+    if uri.startswith('usb:') or 'ipp-usb' in uri or uri.startswith('ipp://localhost:60000'):
+        return 'USB'
+    return 'WLAN'
+
+
+def printer_status(p):
+    """Fragt den Drucker selbst (IPP) und fällt auf CUPS zurück. Ergänzt p um state, reasons, markers, caps."""
+    uri = p.get('uri', '')
+    attrs = {}
+    if re.match(r'^ipps?://', uri):
+        attrs = ipp_attrs(uri)
+    if not attrs:
+        attrs = ipp_attrs(f'ipp://localhost/printers/{p["name"]}', timeout=5)
+        if attrs and uri.startswith(('ipp', 'dnssd', 'implicitclass')):
+            # CUPS antwortet immer; ob der Drucker selbst da ist, sagt erst er selbst
+            st = attrs.get('printer-state-reasons', '')
+            if 'offline' in st or 'connecting-to-device' in st:
+                attrs['_offline'] = '1'
+    p['attrs'] = attrs
+    reasons = split_list(attrs.get('printer-state-reasons', 'none'))
+    p['reasons'] = [re.sub(r'-(error|warning|report)$', '', r) for r in reasons if r != 'none']
+    state = attrs.get('printer-state', '')
+    p['state'] = 'offline' if not attrs or attrs.get('_offline') or 'offline' in p['reasons'] else (
+        'printing' if state.startswith('processing') or state == '4' else 'stopped' if state.startswith('stopped') or state == '5' else 'idle')
+    p['markers'] = markers(attrs) or markers({k: v.strip("'") for k, v in p.get('opts', {}).items()})
+    p['color'] = any(m['key'] in ('cyan', 'magenta', 'yellow') for m in p['markers']) or 'color' in attrs.get('print-color-mode-supported', '')
+    p['duplex'] = 'two-sided' in attrs.get('sides-supported', 'two-sided')
+    p['media'] = split_list(attrs.get('media-supported'))
+    p['media_types'] = split_list(attrs.get('media-type-supported'))
+    p['conn'] = connection_of(uri)
+    p['problem'] = None
+    for key, title, hint, glyph in STATE_TEXT:
+        if key in p['reasons']:
+            p['problem'] = (title, hint, glyph)
+            break
+    if not p['problem'] and p['state'] == 'stopped':
+        p['problem'] = ('Drucker ist angehalten', 'Ein Fehler hat den Drucker angehalten.', 'alert')
+    return p
+
+
+def set_default(name):
+    return run(['lpoptions', '-d', name])
+
+
+# ---------- Drucker finden (WLAN per DNS-SD, USB per sysfs)
+def unescape_avahi(s):
+    return re.sub(r'\\(\d{3})', lambda m: chr(int(m.group(1))), s).replace('\\.', '.').replace('\\\\', '\\')
+
+
+def discover_network(timeout=8):
+    found = {}
+    if not shutil.which('avahi-browse'):
+        return []
+    for svc in ('_ipp._tcp', '_ipps._tcp', '_uscan._tcp', '_uscans._tcp'):
+        code, out = run_out(['avahi-browse', '-rpt', svc], timeout=timeout)
+        for line in out.splitlines():
+            f = line.split(';')
+            if len(f) < 10 or f[0] != '=' or f[2] != 'IPv4':
+                continue
+            name = unescape_avahi(f[3])
+            txt = dict(re.findall(r'"([^=]+)=([^"]*)"', ';'.join(f[9:])))
+            d = found.setdefault(name, {'name': name, 'host': f[6], 'addr': f[7], 'scan': False, 'uri': None, 'everywhere': False})
+            if svc.startswith('_uscan'):
+                d['scan'] = True
+                continue
+            rp = txt.get('rp', 'ipp/print')
+            scheme = 'ipps' if svc == '_ipps._tcp' else 'ipp'
+            if not d['uri'] or scheme == 'ipp':
+                d['uri'] = f'{scheme}://{f[6]}:{f[8]}/{rp}'
+            d['model'] = txt.get('ty', d.get('model', ''))
+            pdl = txt.get('pdl', '')
+            d['everywhere'] = d['everywhere'] or 'URF' in txt or 'image/urf' in pdl or 'image/pwg-raster' in pdl or 'application/pdf' in pdl
+            d['color'] = txt.get('Color', 'F') == 'T'
+    return [d for d in found.values() if d['uri']]
+
+
+def discover_usb():
+    res = []
+    for dev in glob.glob('/sys/bus/usb/devices/*:*'):
+        try:
+            if open(os.path.join(dev, 'bInterfaceClass')).read().strip() != '07':
+                continue
+            parent = os.path.dirname(os.path.realpath(dev))
+            prod = open(os.path.join(parent, 'product')).read().strip() if os.path.exists(os.path.join(parent, 'product')) else 'USB-Drucker'
+            maker = open(os.path.join(parent, 'manufacturer')).read().strip() if os.path.exists(os.path.join(parent, 'manufacturer')) else ''
+            name = prod if maker and maker.lower() in prod.lower() else f'{maker} {prod}'.strip()
+            if name not in [r['name'] for r in res]:
+                res.append({'name': name, 'usb': True})
+        except OSError:
+            pass
+    return res
+
+
+# ---------- Aufträge
+def jobs(printer=None):
+    """Offene Aufträge: [{'id','printer','title','state'}] aus lpq (zeigt Dateinamen)."""
+    res = []
+    code, out = run_out(['lpstat', '-o'] + ([printer] if printer else []))
+    ids = []
+    for line in out.splitlines():
+        m = re.match(r'^(\S+)-(\d+)\s', line)
+        if m:
+            ids.append((m.group(1), m.group(2)))
+    titles = {}
+    for pr in sorted({p for p, _ in ids}):
+        code, out = run_out(['lpq', '-P', pr])
+        for line in out.splitlines():
+            m = re.match(r'^(active|\d+\w*)\s+\S+\s+(\d+)\s+(.+?)\s+\d+ bytes', line)
+            if m:
+                titles[(pr, m.group(2))] = (m.group(3).strip(), m.group(1) == 'active')
+    for pr, jid in ids:
+        t, active = titles.get((pr, jid), (f'Auftrag {jid}', False))
+        res.append({'id': f'{pr}-{jid}', 'printer': pr, 'title': os.path.basename(t), 'active': active})
+    return res
+
+
+def cancel_job(jid):
+    return run(['cancel', jid])
+
+
+# ---------------------------------------------------------------- Scanner (SANE)
+def scanners(timeout=25):
+    if not shutil.which('scanimage'):
+        return []
+    code, out = run_out(['scanimage', '-L'], timeout=timeout)
+    res = []
+    for line in out.splitlines():
+        m = re.match(r"^device `([^']+)' is a (.+)$", line)
+        if m:
+            dev, desc = m.group(1), m.group(2)
+            if dev.startswith('v4l:'):
+                continue
+            desc = re.sub(r'\s+ip=\S+', '', desc).replace('eSCL ', '').replace('WSD ', '').strip()
+            res.append({'dev': dev, 'name': desc})
+    # airscan (eSCL) zuerst: geht ohne Treiber am besten
+    res.sort(key=lambda s: (not s['dev'].startswith('airscan:'), s['name']))
+    return res
+
+
+def scan_page(dev, mode, dpi, out_png, progress=None, proc_holder=None):
+    """Scannt eine Seite nach out_png. mode: Color | Gray | Lineart."""
+    cmd = ['scanimage', '-d', dev, '--format=png', '--resolution', str(dpi), '--mode', mode, '-o', out_png, '-p']
+    try:
+        pr = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, bufsize=1)
+    except OSError as e:
+        return 1, str(e)
+    if proc_holder is not None:
+        proc_holder.append(pr)
+    err, buf = [], ''
+    while True:
+        ch = pr.stderr.read(1)
+        if not ch:
+            break
+        if ch in '\r\n':
+            m = re.search(r'Progress: ([\d.]+)%', buf)
+            if m and progress:
+                progress(float(m.group(1)))
+            elif buf.strip():
+                err.append(buf.strip())
+            buf = ''
+        else:
+            buf += ch
+    pr.wait()
+    if pr.returncode != 0 and mode == 'Lineart':
+        return scan_page(dev, 'Gray', dpi, out_png, progress, proc_holder)
+    return pr.returncode, '\n'.join(err[-3:])
+
+
+def pages_to_pdf(pngs, dpi, out_pdf):
+    """Seitenbilder als PDF (A4-Größe aus der Auflösung), ohne Zusatzprogramme."""
+    surf = None
+    for png in pngs:
+        pb = GdkPixbuf.Pixbuf.new_from_file(png)
+        w, h = pb.get_width() * 72 / dpi, pb.get_height() * 72 / dpi
+        if surf is None:
+            surf = cairo.PDFSurface(out_pdf, w, h)
+        else:
+            surf.set_size(w, h)
+        cr = cairo.Context(surf)
+        cr.scale(72 / dpi, 72 / dpi)
+        Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+        cr.paint()
+        surf.show_page()
+    if surf:
+        surf.finish()
+
+
+def ocr_pdf(pdf):
+    """Macht das PDF durchsuchbar (ocrmypdf, Deutsch). Gibt False zurück, wenn es nicht geht."""
+    if not shutil.which('ocrmypdf'):
+        return False
+    tmp = pdf + '.ocr.pdf'
+    langs = 'deu+eng' if os.path.exists('/usr/share/tesseract/tessdata/deu.traineddata') else 'eng'
+    rot = ['--rotate-pages'] if os.path.exists('/usr/share/tesseract/tessdata/osd.traineddata') else []
+    code, out = run(['ocrmypdf', '-q', '-l', langs, *rot, '--deskew', '--output-type', 'pdf', pdf, tmp], timeout=600)
+    if code == 0 and os.path.exists(tmp):
+        os.replace(tmp, pdf)
+        return True
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    return False
+
+
+# ---------------------------------------------------------------- Drucken
+QUALITY = {'Entwurf': '3', 'Normal': '4', 'Hoch': '5'}
+MEDIA = [('A4', 'iso_a4_210x297mm'), ('A5', 'iso_a5_148x210mm'), ('A3', 'iso_a3_297x420mm'), ('Brief (US)', 'na_letter_8.5x11in'),
+         ('Umschlag DL', 'iso_dl_110x220mm'), ('Foto 10 × 15', 'na_index-4x6_4x6in')]
+MEDIA_TYPES = [('Normal', 'stationery'), ('Dick', 'cardstock'), ('Fotopapier', 'photographic'), ('Etiketten', 'labels'), ('Umschlag', 'envelope')]
+SCALING = {'Anpassen': ['-o', 'fit-to-page'], 'Original': ['-o', 'print-scaling=none'], 'Füllen': ['-o', 'print-scaling=fill']}
+SIDES = {'Aus': 'one-sided', 'Lange Seite': 'two-sided-long-edge', 'Kurze Seite': 'two-sided-short-edge'}
+
+
+def print_options(o):
+    args = ['-n', str(o['copies'])]
+    if o['pages']:
+        args += ['-P', o['pages']]
+    if o['nup'] != 1:
+        args += ['-o', f'number-up={o["nup"]}']
+    args += ['-o', 'print-color-mode=' + ('color' if o['color'] else 'monochrome')]
+    args += ['-o', 'print-quality=' + ('3' if o['saver'] else QUALITY[o['quality']])]
+    args += ['-o', 'media=' + dict(MEDIA)[o['media']]]
+    args += ['-o', 'media-type=' + dict(MEDIA_TYPES)[o['media_type']]]
+    args += ['-o', 'orientation-requested=' + ('4' if o['landscape'] else '3')]
+    args += SCALING[o['scaling']]
+    args += ['-o', 'sides=' + SIDES[o['sides']]]
+    return args
+
+
+def submit(printer, path, o, title):
+    code, out = run(['lp', '-d', printer, '-t', title] + print_options(o) + ['--', path], timeout=120)
+    m = re.search(r'request id is (\S+)', out)
+    return (m.group(1) if code == 0 and m else None), out
+
+
+def print_to_pdf(path, o, out_pdf):
+    """„Als PDF drucken“: CUPS-Filter wandeln die Datei mit denselben Einstellungen in ein PDF."""
+    cf = shutil.which('cupsfilter') or '/usr/sbin/cupsfilter'
+    ppd = '/usr/share/ppd/cupsfilters/Generic-PDF_Printer-PDF.ppd'
+    # vnd.cups-pdf = nach pdftopdf: Seitenauswahl, Seiten pro Blatt, Format und Ausrichtung sind dann schon eingerechnet
+    args = [cf, '-p', ppd, '-m', 'application/vnd.cups-pdf'] if os.path.exists(ppd) else [cf, '-m', 'application/pdf']
+    opts = print_options(o)
+    i = 0
+    while i < len(opts):
+        k = opts[i]
+        if k == '-o':
+            args += ['-o', opts[i + 1]]
+        elif k == '-P':
+            args += ['-o', 'page-ranges=' + opts[i + 1]]
+        i += 2  # Kopien ergeben bei einer PDF-Datei keinen Sinn
+    try:
+        with open(out_pdf, 'wb') as f:
+            r = subprocess.run(args + [path], stdout=f, stderr=subprocess.PIPE, timeout=300)
+        ok = r.returncode == 0 and os.path.getsize(out_pdf) > 0
+        if not ok and path.lower().endswith('.pdf'):
+            shutil.copyfile(path, out_pdf)  # Rückfall: PDF unverändert speichern
+            ok = True
+        return ok, r.stderr.decode(errors='replace')[-300:]
+    except Exception as e:
+        return False, str(e)
+
+
+class Document:
+    """Vorschau einer Datei: PDF (Poppler), Bild (GdkPixbuf) oder Text."""
+
+    def __init__(self, path):
+        self.path = path
+        self.name = os.path.basename(path)
+        self.pdf = None
+        self.pix = None
+        self.text = None
+        low = path.lower()
+        try:
+            if low.endswith('.pdf') and Poppler:
+                self.pdf = Poppler.Document.new_from_file(GLib.filename_to_uri(path), None)
+            elif re.search(r'\.(png|jpe?g|gif|bmp|tiff?|webp)$', low):
+                self.pix = GdkPixbuf.Pixbuf.new_from_file(path)
+            else:
+                self.text = open(path, errors='replace').read(6000)
+        except Exception:
+            pass
+
+    @property
+    def n_pages(self):
+        if self.pdf:
+            return self.pdf.get_n_pages()
+        if self.text is not None:
+            return max(1, math.ceil(len(self.text.splitlines()) / 60))
+        return 1
+
+    def page_size(self, i):
+        if self.pdf:
+            return self.pdf.get_page(i).get_size()
+        if self.pix:
+            return self.pix.get_width(), self.pix.get_height()
+        return 595, 842
+
+    def draw(self, cr, i, w, h):
+        cr.set_source_rgb(1, 1, 1)
+        cr.rectangle(0, 0, w, h)
+        cr.fill()
+        if self.pdf:
+            pg = self.pdf.get_page(i)
+            pw, ph = pg.get_size()
+            cr.save()
+            cr.scale(w / pw, h / ph)
+            pg.render(cr)
+            cr.restore()
+        elif self.pix:
+            cr.save()
+            cr.scale(w / self.pix.get_width(), h / self.pix.get_height())
+            Gdk.cairo_set_source_pixbuf(cr, self.pix, 0, 0)
+            cr.paint()
+            cr.restore()
+        else:
+            lines = (self.text or '').splitlines()[i * 60:(i + 1) * 60]
+            cr.set_source_rgb(.2, .24, .25)
+            cr.select_font_face('monospace')
+            fs = h / 70
+            cr.set_font_size(fs)
+            for n, l in enumerate(lines):
+                cr.move_to(w * .08, h * .06 + (n + 1) * fs * 1.1)
+                cr.show_text(l[:90])
+
+
+# ================================================================ Oberfläche
+_tex = {}
+SCALE = 2
+
+
+def hexrgb(h):
+    h = h.lstrip('#')
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def draw_background(area, cr, w, h, *_):
+    cr.set_source_rgb(*[c / 255 for c in BG])
+    cr.paint()
+    for rgb, a, rx, ry, cx, cy in BLOBS:
+        cr.save()
+        cr.translate(cx * w, cy * h)
+        cr.scale(rx, ry)
+        g = cairo.RadialGradient(0, 0, 0, 0, 0, 1)
+        for off, f in FADE:
+            g.add_color_stop_rgba(off, rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, a * f)
+        cr.set_source(g)
+        cr.paint()
+        cr.restore()
+
+
+def svg_texture(svg, key=None):
+    key = key or svg
+    if key not in _tex:
+        loader = GdkPixbuf.PixbufLoader.new_with_type('svg')
+        loader.write(svg.encode())
+        loader.close()
+        _tex[key] = Gdk.Texture.new_for_pixbuf(loader.get_pixbuf())
+    return _tex[key]
+
+
+def icon(name, color, size, width=None):
+    color = COL.get(color, color)
+    sw = width or GLYPH_W.get(name, 1.7)
+    px = size * SCALE
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="0 0 24 24" fill="none" '
+           f'stroke="{color}" stroke-width="{sw}" stroke-linecap="round" stroke-linejoin="round">{GLYPHS[name]}</svg>')
+    img = Gtk.Image.new_from_paintable(svg_texture(svg))
+    img.set_pixel_size(size)
+    return img
+
+
+def drop_icon(pct, bunt, size=26):
+    img = Gtk.Image.new_from_paintable(svg_texture(drop_svg(pct, bunt, size * SCALE)))
+    img.set_pixel_size(size)
+    return img
+
+
+def printer_picture(on=True, size=120):
+    c = dict(line=K, body=K, led='#2BC08A', paper='#1B8C91') if on else dict(line='#A9B6B5', body='#C5D0CF', led='#A9B6B5', paper='#C5D0CF')
+    svg = PRINTER_SVG.format(w=size * SCALE, h=int(size * 104 / 120) * SCALE, **c)
+    img = Gtk.Image.new_from_paintable(svg_texture(svg))
+    img.set_size_request(size, int(size * 104 / 120))
+    img.set_pixel_size(size)
+    return img
+
+
+def label(text, css=None, xalign=.5, wrap=False, **kw):
+    l = Gtk.Label(label=text, xalign=xalign, **kw)
+    if wrap:
+        l.set_wrap(True)
+        l.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        l.set_justify(Gtk.Justification.CENTER if xalign == .5 else Gtk.Justification.LEFT)
+    for c in (css or '').split():
+        l.add_css_class(c)
+    return l
+
+
+def button(text, css, width=300, glyph=None):
+    b = Gtk.Button(halign=Gtk.Align.CENTER)
+    box = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
+    if glyph:
+        box.append(icon(glyph, '#FFFFFF' if css == 'main' else K, 20, 2))
+    box.append(Gtk.Label(label=text))
+    b.set_child(box)
+    b.add_css_class(css)
+    b.set_size_request(width, 52)
+    return b
+
+
+def vbox(spacing=0, **kw):
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing, **kw)
+
+
+def hbox(spacing=0, **kw):
+    return Gtk.Box(spacing=spacing, **kw)
+
+
+class Ring(Gtk.Overlay):
+    """Weißer Kreis mit Ring außen. pct=None und spin=True: drehender Bogen (läuft gerade)."""
+
+    def __init__(self, size=236, pct=100, colors=(P, '#B07D1A'), child=None, spin=False, track=(31, 43, 45, .10)):
+        super().__init__(halign=Gtk.Align.CENTER)
+        self.size, self.pct, self.colors, self.spin, self.track, self.phase = size, pct, colors, spin, track, 0
+        self.area = Gtk.DrawingArea()
+        self.area.set_size_request(size, size)
+        self.area.set_draw_func(self.draw)
+        self.set_child(self.area)
+        if child:
+            child.set_halign(Gtk.Align.CENTER)
+            child.set_valign(Gtk.Align.CENTER)
+            self.add_overlay(child)
+        if spin:
+            self.add_tick_callback(self.tick)
+
+    def tick(self, widget, clock):
+        self.phase = (clock.get_frame_time() / 1e6) % 1.6 / 1.6
+        self.area.queue_draw()
+        return True
+
+    def draw(self, area, cr, w, h, *_):
+        cx, cy, r = w / 2, h / 2, min(w, h) / 2 - 3
+        cr.arc(cx, cy, r, 0, 2 * math.pi)
+        cr.set_source_rgb(1, 1, 1)
+        cr.fill_preserve()
+        cr.set_source_rgba(self.track[0] / 255, self.track[1] / 255, self.track[2] / 255, self.track[3])
+        cr.set_line_width(4)
+        cr.stroke()
+        if self.spin:
+            a0 = -math.pi / 2 + self.phase * 2 * math.pi
+            a1 = a0 + math.pi * .55
+        elif self.pct and self.pct > 0:
+            a0 = -math.pi / 2
+            a1 = a0 + 2 * math.pi * min(self.pct, 100) / 100
+        else:
+            return
+        g = cairo.LinearGradient(cx - r, cy + r, cx + r, cy - r)
+        g.add_color_stop_rgb(0, *hexrgb(self.colors[0]))
+        g.add_color_stop_rgb(1, *hexrgb(self.colors[1]))
+        cr.set_source(g)
+        cr.set_line_width(4)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.arc(cx, cy, r, a0, a1)
+        cr.stroke()
+
+
+class Bar(Gtk.DrawingArea):
+    """Tonerbalken: Spur in der eigenen Farbe getönt."""
+
+    def __init__(self, pct, color, width=340):
+        super().__init__()
+        self.pct, self.color = pct, color
+        self.set_size_request(width, 8)
+        self.set_draw_func(self.draw)
+
+    def draw(self, area, cr, w, h, *_):
+        r, g, b = hexrgb(self.color)
+
+        def pill(x, ww):
+            rad = h / 2
+            cr.new_sub_path()
+            cr.arc(x + rad, rad, rad, math.pi / 2, 3 * math.pi / 2)
+            cr.arc(x + ww - rad, rad, rad, -math.pi / 2, math.pi / 2)
+            cr.close_path()
+        pill(0, w)
+        cr.set_source_rgba(r, g, b, .14)
+        cr.fill()
+        if self.pct and self.pct > 0:
+            pill(0, max(h, w * min(self.pct, 100) / 100))
+            cr.set_source_rgb(r, g, b)
+            cr.fill()
+
+
+class Preview(Gtk.DrawingArea):
+    """Gefächerte Seitenvorschau. Klick links = zurück, rechts = weiter."""
+
+    def __init__(self, doc, on_page=None, w=250, h=310, fan=True):
+        super().__init__()
+        self.doc, self.page, self.on_page, self.fan = doc, 0, on_page, fan
+        self.set_size_request(w, h)
+        self.set_draw_func(self.draw)
+        click = Gtk.GestureClick()
+        click.connect('pressed', self.clicked)
+        self.add_controller(click)
+
+    def clicked(self, g, n, x, y):
+        if not self.doc:
+            return
+        n = self.doc.n_pages
+        self.page = max(0, self.page - 1) if x < self.get_width() / 2 else min(n - 1, self.page + 1)
+        self.queue_draw()
+        if self.on_page:
+            self.on_page(self.page)
+
+    def draw(self, area, cr, W, H, *_):
+        pw, ph = self.doc.page_size(self.page) if self.doc else (595, 842)
+        bw, bh = W - 60, H - 40
+        s = min(bw / pw, bh / ph)
+        w, h = pw * s, ph * s
+        x, y = 12, (H - h) / 2 - 8
+
+        def sheet(dx, dy, rot):
+            cr.save()
+            cr.translate(x + w / 2 + dx, y + h / 2 + dy)
+            cr.rotate(rot)
+            for i in range(6, 0, -1):
+                cr.set_source_rgba(.12, .17, .18, .018)
+                cr.rectangle(-w / 2 - i + 1, -h / 2 - i + 5, w + 2 * i - 2, h + 2 * i - 2)
+                cr.fill()
+            cr.set_source_rgb(1, 1, 1)
+            cr.rectangle(-w / 2, -h / 2, w, h)
+            cr.fill()
+            cr.restore()
+        if self.fan and self.doc and self.doc.n_pages > 1:
+            sheet(24, 10, math.radians(6))
+            sheet(12, 5, math.radians(2.5))
+        sheet(0, 0, 0)
+        cr.save()
+        cr.translate(x, y)
+        cr.rectangle(0, 0, w, h)
+        cr.clip()
+        if self.doc:
+            try:
+                self.doc.draw(cr, self.page, w, h)
+            except Exception:
+                pass
+        else:
+            cr.set_source_rgb(.85, .88, .87)
+            for i, ww in enumerate((55, 0, 100, 94, 98, 70, 0, 100, 88, 96, 60)):
+                if ww:
+                    cr.rectangle(w * .1, h * .08 + i * h * .06, w * .8 * ww / 100, h * .018)
+                    cr.fill()
+        cr.restore()
+
+
+class Dots(Gtk.DrawingArea):
+    def __init__(self, n, cur=0):
+        super().__init__(halign=Gtk.Align.CENTER)
+        self.n, self.cur = min(n, 9), cur
+        self.set_size_request(max(30, self.n * 14 + 12), 8)
+        self.set_draw_func(self.draw)
+
+    def draw(self, area, cr, w, h, *_):
+        if self.n <= 1:
+            return
+        x = (w - (self.n - 1) * 14 - 11) / 2
+        for i in range(self.n):
+            on = i == min(self.cur, self.n - 1)
+            ww = 18 if on else 7
+            cr.set_source_rgb(*hexrgb(P if on else '#C5D0CF'))
+            cr.new_sub_path()
+            cr.arc(x + 3.5, 3.5, 3.5, math.pi / 2, 3 * math.pi / 2)
+            cr.arc(x + ww - 3.5, 3.5, 3.5, -math.pi / 2, math.pi / 2)
+            cr.fill()
+            x += ww + 7
+
+
+def choice(options, current, on_change, sensitive=True):
+    """Wert als Text mit kleinem Pfeil; Klick öffnet eine weiße Auswahl.
+    options: Liste von Texten oder (Text, Untertitel, Symbol, Farbe, Wert)."""
+    mb = Gtk.MenuButton(halign=Gtk.Align.END, valign=Gtk.Align.CENTER, sensitive=sensitive)
+    mb.add_css_class('value')
+    box = hbox(6)
+    lab = Gtk.Label(label=str(current))
+    box.append(lab)
+    box.append(icon('down', 'muted', 14))
+    mb.set_child(box)
+    pop = Gtk.Popover(has_arrow=False)
+    pop.add_css_class('choices')
+    col = vbox(2)
+    for opt in options:
+        text, sub, glyph, gcol, value = (opt + (None,) * 5)[:5] if isinstance(opt, tuple) else (opt, None, None, None, None)
+        value = text if value is None else value
+        b = Gtk.Button()
+        b.add_css_class('choice')
+        row = hbox(12)
+        if glyph:
+            row.append(icon(glyph, gcol or P, 20))
+        tx = vbox(1, hexpand=True)
+        tx.append(label(text, 'optname', xalign=0))
+        if sub:
+            tx.append(label(sub, 'note', xalign=0))
+        row.append(tx)
+        if str(text) == str(current):
+            b.add_css_class('on')
+            row.append(icon('check', P, 18, 2.2))
+        b.set_child(row)
+        b.set_size_request(230 if sub or glyph else 150, -1)
+
+        def picked(_b, v=value, t=text):
+            pop.popdown()
+            on_change(v)
+        b.connect('clicked', picked)
+        col.append(b)
+    pop.set_child(col)
+    mb.set_popover(pop)
+    mb.text_label = lab
+    return mb
+
+
+def seg(options, current, on_change):
+    box = hbox(0, halign=Gtk.Align.END, valign=Gtk.Align.CENTER)
+    box.add_css_class('seg')
+    btns = []
+    for o in options:
+        b = Gtk.Button(label=o)
+        if o == current:
+            b.add_css_class('on')
+
+        def picked(_b, o=o):
+            for x in btns:
+                x.remove_css_class('on')
+            _b.add_css_class('on')
+            on_change(o)
+        b.connect('clicked', picked)
+        btns.append(b)
+        box.append(b)
+    return box
+
+
+def switch(active, on_change, sensitive=True):
+    sw = Gtk.Switch(active=active, valign=Gtk.Align.CENTER, halign=Gtk.Align.END, sensitive=sensitive)
+    sw.connect('notify::active', lambda s, *_: on_change(s.get_active()))
+    return sw
+
+
+def opt_row(glyph, color, name, right, height=44, sub=None):
+    row = hbox(16)
+    row.set_size_request(-1, height)
+    if glyph:
+        ic = icon(glyph, color, 22)
+        ic.set_valign(Gtk.Align.CENTER)
+        row.append(ic)
+    tx = vbox(1, hexpand=True, valign=Gtk.Align.CENTER)
+    tx.append(label(name, 'optname', xalign=0))
+    if sub:
+        tx.append(label(sub, 'note', xalign=0))
+    row.append(tx)
+    right.set_valign(Gtk.Align.CENTER)
+    row.append(right)
+    return row
+
+
+def sec_label(text):
+    return label(text.upper(), 'sec', xalign=0, margin_bottom=4)
+
+
+# ---------------------------------------------------------------- Beispielwerte für Bildschirmfotos
+def sample_printers():
+    lp = {'name': 'Laserdrucker', 'info': 'Laserdrucker', 'uri': 'ipp://drucker.local:631/ipp/print', 'temp': False, 'model': 'Farblaser',
+          'state': 'idle', 'reasons': [], 'conn': 'WLAN', 'color': True, 'duplex': True, 'media': [], 'media_types': [], 'problem': None,
+          'markers': [{'key': 'black', 'name': 'Schwarz', 'level': 62, 'kind': 'toner'}, {'key': 'cyan', 'name': 'Cyan', 'level': 48, 'kind': 'toner'},
+                      {'key': 'magenta', 'name': 'Magenta', 'level': 9, 'kind': 'toner'}, {'key': 'yellow', 'name': 'Gelb', 'level': 71, 'kind': 'toner'},
+                      {'key': 'drum', 'name': 'Trommel', 'level': 81, 'kind': 'drum'}], 'attrs': {}}
+    bt = {'name': 'Buero-Tintenstrahler', 'info': 'Büro-Tintenstrahler', 'uri': 'usb://Canon/Pixma', 'temp': False, 'model': '', 'state': 'offline',
+          'reasons': [], 'conn': 'USB', 'color': True, 'duplex': False, 'media': [], 'media_types': [], 'problem': None, 'markers': [], 'attrs': {}}
+    if TEST == 'aus':
+        lp.update(state='offline', markers=[])
+    if TEST == 'problem':
+        lp.update(problem=('Papier ist leer', 'Lege Papier in die Kassette ein.', 'paper'), reasons=['media-empty'], state='stopped')
+    return [] if TEST == 'ohne' else [lp, bt]
+
+
+# ================================================================ Fenster
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app, open_file=None):
+        super().__init__(application=app, title='Printer', default_width=1000, default_height=720)
+        global SCALE
+        mons = Gdk.Display.get_default().get_monitors()
+        SCALE = max([2] + [mons.get_item(i).get_scale_factor() for i in range(mons.get_n_items())])
+        self.set_size_request(960, 700)
+        self.add_css_class('printer')
+        self.conf = load_conf()
+        self.printers = []        # eingerichtete Drucker
+        self.cur = None           # Standard-Drucker mit Status
+        self.scanner_list = None  # None = noch nicht gesucht
+        self.page = None
+        self.loading = False
+        self.scan_proc = []
+        self.scan_pages = []      # (png, dpi)
+        self.scan_tmp = tempfile.mkdtemp(prefix='printer-scan-')
+        self.watch_job = None
+
+        frame = Gtk.Overlay()
+        frame.add_css_class('frame')
+        frame.set_overflow(Gtk.Overflow.HIDDEN)
+        bg = Gtk.DrawingArea(hexpand=True, vexpand=True)
+        bg.set_draw_func(draw_background)
+        frame.set_child(bg)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=200)
+        frame.add_overlay(self.stack)
+        head = Gtk.Box(spacing=6, halign=Gtk.Align.START, valign=Gtk.Align.START, margin_top=18, margin_start=31)
+        self.back = Gtk.Button(tooltip_text='Zurück')
+        self.back.set_child(icon('back', 'text', 18))
+        self.back.add_css_class('flat-icon')
+        self.back.connect('clicked', lambda *_: self.back_target and self.back_target())
+        head.append(self.back)
+        self.appname = label('Printer', 'appname')
+        head.append(self.appname)
+        frame.add_overlay(head)
+        close = Gtk.Button(tooltip_text='Schließen', halign=Gtk.Align.END, valign=Gtk.Align.START, margin_top=18, margin_end=18)
+        close.set_child(icon('close', 'text', 18))
+        close.add_css_class('flat-icon')
+        close.connect('clicked', lambda *_: self.close())
+        frame.add_overlay(close)
+        self.set_content(Gtk.WindowHandle(child=frame))
+        self.connect('close-request', self.on_close)
+        keys = Gtk.EventControllerKey()
+        keys.connect('key-pressed', self.on_key)
+        self.add_controller(keys)
+
+        if TEST:
+            self.printers = sample_printers()
+            self.cur = self.printers[0] if self.printers else None
+            self.scanner_list = [{'dev': 'airscan:e0:Laserdrucker', 'name': 'Laserdrucker'}]
+            GLib.idle_add(self.test_view)
+            return
+        self.show_loading()
+        self.refresh(then=(lambda: self.show_print(open_file)) if open_file else self.show_home)
+        threading.Thread(target=self.find_scanners, daemon=True).start()
+        GLib.timeout_add_seconds(6, self.poll)
+
+    def on_close(self, *_):
+        for p in self.scan_proc:
+            try:
+                p.terminate()
+            except Exception:
+                pass
+        shutil.rmtree(self.scan_tmp, ignore_errors=True)
+        return False
+
+    def on_key(self, ctl, keyval, code, state):
+        if keyval == Gdk.KEY_Escape and self.back.get_visible():
+            self.back_target()
+            return True
+        if keyval in (Gdk.KEY_Left, Gdk.KEY_Right) and getattr(self, 'preview', None) and self.page == 'print':
+            self.preview.clicked(None, 1, 0 if keyval == Gdk.KEY_Left else 9999, 0)
+            return True
+        return False
+
+    # ---------- Daten
+    def refresh(self, then=None):
+        if self.loading:
+            return
+        self.loading = True
+
+        def work():
+            prs = cups_printers()
+            perm = [p for p in prs if not p['temp']] or prs
+            dflt = read_lpoptions_default()
+            cur = next((p for p in perm if p['name'] == dflt), perm[0] if perm else None)
+            if cur:
+                printer_status(cur)
+            GLib.idle_add(done, perm, cur)
+
+        def done(perm, cur):
+            self.loading = False
+            self.printers, self.cur = perm, cur
+            if then:
+                then()
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def poll(self):
+        if self.page in ('home', 'toner') and not self.loading:
+            old = self.state_key()
+            self.refresh(then=lambda: self.state_key() != old and (self.show_home() if self.page == 'home' else self.show_toner()))
+        return True
+
+    def state_key(self):
+        c = self.cur
+        return None if not c else (c['name'], c['state'], tuple(c['reasons']), tuple((m['key'], m['level']) for m in c['markers']))
+
+    def find_scanners(self):
+        lst = scanners()
+        GLib.idle_add(self.scanners_found, lst)
+
+    def scanners_found(self, lst):
+        self.scanner_list = lst
+        if self.page == 'home':
+            self.show_home()
+        return False
+
+    # ---------- Navigation
+    def show(self, name, widget, back=None):
+        old = self.stack.get_visible_child()
+        self.stack.add_named(widget, None)
+        self.stack.set_visible_child(widget)
+        if old:
+            GLib.timeout_add(260, lambda: (old.get_parent() and self.stack.remove(old), False)[1])
+        self.page = name
+        self.back_target = back
+        self.back.set_visible(back is not None)
+        self.appname.set_margin_start(0 if back else 9)
+        return widget
+
+    def centered(self, ring, title, lines, buttons=(), extra=None, top=78, title_css='h1'):
+        root = Gtk.Overlay()
+        col = vbox(valign=Gtk.Align.START, halign=Gtk.Align.CENTER, margin_top=top)
+        if ring:
+            col.append(ring)
+        col.append(label(title, title_css, margin_top=30 if ring else 0))
+        for i, l in enumerate(lines):
+            s = label(l, 'lead', wrap=True, margin_top=8 if i == 0 else 0)
+            s.set_max_width_chars(64)
+            col.append(s)
+        if extra:
+            col.append(extra)
+        root.set_child(col)
+        if buttons:
+            root.add_overlay(self.button_row(buttons))
+        return root
+
+    def button_row(self, buttons, halign=Gtk.Align.CENTER, margin_end=0):
+        row = Gtk.Box(spacing=14, halign=halign, valign=Gtk.Align.END, margin_bottom=46, margin_end=margin_end)
+        for b in buttons:
+            row.append(b)
+        return row
+
+    def show_loading(self):
+        self.show('loading', self.centered(Ring(pct=None, spin=True, child=printer_picture()), 'Einen Moment', ['Printer fragt deine Drucker']))
+
+    def toast(self, text, body=None):
+        d = Adw.AlertDialog(heading=text, body=body or '')
+        d.add_response('ok', 'OK')
+        d.present(self)
+
+    def failed(self, code, out=''):
+        if code and code not in (126, 127):
+            last = out.strip().splitlines()[-1] if out and out.strip() else ''
+            self.toast('Hat nicht geklappt', last)
+
+    # ---------- 1 · Startseite (mit Zuständen: kein Drucker, aus, Problem)
+    def tile(self, glyph_widget, name, sub, cb, alert=False, strong=False):
+        b = Gtk.Button()
+        b.add_css_class('tile')
+        b.set_size_request(148, -1)
+        box = vbox()
+        glyph_widget.set_halign(Gtk.Align.CENTER)
+        box.append(glyph_widget)
+        box.append(label(name, 'fname', margin_top=12))
+        box.append(label(sub, 'small' + (' strong' if strong else '') + (' alert' if alert else ''), margin_top=3))
+        b.set_child(box)
+        b.connect('clicked', lambda *_: cb())
+        return b
+
+    def show_home(self):
+        c = self.cur
+        warn = self.conf.get('warn', 15)
+        if not c:
+            ring = Ring(pct=0, child=printer_picture(False), track=(31, 43, 45, .14))
+            btn = button('Drucker verbinden', 'main', glyph='plus')
+            btn.connect('clicked', lambda *_: self.show_connect(self.show_home))
+            page = self.centered(ring, 'Kein Drucker verbunden', ['Verbinde einen Drucker im WLAN oder per USB.', 'Danach siehst du hier auch den Toner.'], [btn])
+            return self.show('home', page)
+        name = c['info']
+        tiles = Gtk.Box(halign=Gtk.Align.CENTER, spacing=4, margin_top=48)
+        njobs = len(jobs()) if not TEST else (1 if TEST == 'aus' else 0)
+        online = c['state'] != 'offline'
+        if c['problem']:
+            title, hint, glyph = c['problem']
+            ring = Ring(pct=100, colors=(R, '#D46A84'), child=icon(glyph, R, 64, 1.5))
+            b1 = button('Auftrag abbrechen', 'second', 240)
+            b1.connect('clicked', lambda *_: self.cancel_all())
+            b2 = button('Weiter drucken', 'main', 240)
+            b2.connect('clicked', lambda *_: self.resume())
+            lines = [hint, 'Der Auftrag geht danach von allein weiter.' if njobs else '']
+            page = self.centered(ring, title, [l for l in lines if l], [b1, b2] if njobs or c['state'] == 'stopped' else [])
+            return self.show('home', page)
+        tiles.append(self.tile(icon('file', P, 26), 'Drucken', 'Datei wählen' if online else 'Als PDF möglich', self.pick_file))
+        if online and self.scanner_list:
+            tiles.append(self.tile(icon('scan', P, 26), 'Scannen', 'Dokument, Foto', lambda: self.show_scan()))
+        toner = [m for m in c['markers'] if m['kind'] == 'toner' and m['level'] >= 0]
+        low_name = None
+        if online and toner:
+            black = next((m for m in toner if m['key'] == 'black'), None)
+            colors = [m for m in toner if m['key'] != 'black']
+            if black:
+                tiles.append(self.tile(drop_icon(black['level'], False), 'Toner Schwarz', f'{black["level"]} %', self.show_toner,
+                                       alert=black['level'] <= warn, strong=True))
+                if black['level'] <= warn:
+                    low_name = 'Schwarz'
+            if colors:
+                lo = min(colors, key=lambda m: m['level'])
+                tiles.append(self.tile(drop_icon(lo['level'], True), 'Toner Farbe',
+                                       f'{lo["name"]} {lo["level"]} %' if lo['level'] <= warn else f'{lo["level"]} %',
+                                       self.show_toner, alert=lo['level'] <= warn, strong=True))
+                if lo['level'] <= warn:
+                    low_name = low_name or lo['name']
+        tiles.append(self.tile(icon('list', P, 26), 'Aufträge', f'{njobs} wartet' if njobs == 1 else f'{njobs} warten' if njobs else 'Keine offen', self.show_jobs))
+        tiles.append(self.tile(icon('printer', P, 26), 'Drucker', f'{len(self.printers)} eingerichtet', lambda: self.show_printers()))
+        if online:
+            busy = c['state'] == 'printing'
+            ring = Ring(pct=None if busy else 100, spin=busy, colors=(P, '#B07D1A'), child=printer_picture())
+            title = 'Druckt gerade' if busy else 'Bereit'
+            sub = ' · '.join(x for x in (name, c['conn'], f'{low_name} bald leer' if low_name else '') if x)
+            lines = [sub]
+        else:
+            ring = Ring(pct=0, child=printer_picture(False), track=(31, 43, 45, .14))
+            title = f'{name} ist aus'
+            lines = ['Schalte ihn ein, dann verbindet sich Printer von allein.']
+        page = self.centered(ring, title, lines, extra=tiles)
+        self.show('home', page)
+
+    def cancel_all(self):
+        code, out = run(['cancel', '-a', self.cur['name']]) if not TEST else (0, '')
+        self.refresh(then=self.show_home)
+
+    def resume(self):
+        if TEST:
+            return
+        code, out = helper('resume', self.cur['name'])
+        self.failed(code, out)
+        self.refresh(then=self.show_home)
+
+    # ---------- 2 · Drucker verbinden
+    def show_connect(self, back):
+        self.connect_back = back
+        self.found = None
+        self.sel = None
+        self.render_connect()
+        if not TEST:
+            threading.Thread(target=self.search, daemon=True).start()
+
+    def search(self):
+        net = discover_network()
+        usb = discover_usb()
+        known = {p.get('uri') for p in self.printers}
+        net = [d for d in net if d['uri'] not in known]
+        GLib.idle_add(self.searched, net, usb)
+
+    def searched(self, net, usb):
+        if self.page != 'connect':
+            return False
+        self.found = (net, usb)
+        if self.sel is None and net:
+            self.sel = 0
+        self.render_connect()
+        GLib.timeout_add_seconds(12, lambda: self.page == 'connect' and threading.Thread(target=self.search, daemon=True).start() and False)
+        return False
+
+    def render_connect(self):
+        if TEST:
+            self.found = ([{'name': 'Laserdrucker', 'uri': 'ipp://x', 'scan': True, 'everywhere': True},
+                           {'name': 'Wohnzimmer-Drucker', 'uri': 'ipp://y', 'scan': False, 'everywhere': True}], [])
+            self.sel = 0
+        col = vbox(halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=104)
+        col.set_size_request(520, -1)
+        col.append(label('Drucker verbinden', 'h1'))
+        col.append(label('Schalte den Drucker ein. Printer sucht im WLAN und am USB-Kabel.', 'lead', wrap=True, margin_top=8))
+        rows = vbox(margin_top=30)
+        items = []
+        if self.found is None:
+            rows.append(label('Suche …', 'small', margin_top=20))
+        else:
+            net, usb = self.found
+            for i, d in enumerate(net):
+                items.append(('net', d))
+            for d in usb:
+                items.append(('usb', d))
+            for i, (kind, d) in enumerate(items):
+                b = Gtk.Button()
+                b.add_css_class('rowbtn')
+                r = hbox(20)
+                r.set_size_request(-1, 64)
+                r.append(icon('wifi' if kind == 'net' else 'usb', P if self.sel == i else 'muted', 24))
+                tx = vbox(2, hexpand=True, valign=Gtk.Align.CENTER)
+                tx.append(label(d['name'], 'rowname', xalign=0, ellipsize=Pango.EllipsizeMode.END))
+                det = ('WLAN · ' + ('druckt und scannt' if d.get('scan') else 'nur drucken')) if kind == 'net' else 'USB-Kabel'
+                tx.append(label(det, 'small', xalign=0))
+                r.append(tx)
+                dot = Gtk.DrawingArea(valign=Gtk.Align.CENTER)
+                dot.set_size_request(22, 22)
+                on = self.sel == i
+                dot.set_draw_func(lambda a, cr, w, h, on=on: (cr.arc(11, 11, 10, 0, 7), cr.set_source_rgb(*hexrgb('#1F8F94')) if on else cr.set_source_rgb(*hexrgb('#C5D0CF')),
+                                                              cr.fill() if on else (cr.set_line_width(1.5), cr.stroke()), on and (cr.set_source_rgb(1, 1, 1), cr.set_line_width(2.2),
+                                                              cr.move_to(6.5, 11.5), cr.line_to(9.5, 14.5), cr.line_to(15.5, 8), cr.stroke())))
+                r.append(dot)
+                b.set_child(r)
+                b.connect('clicked', lambda *_x, i=i: (setattr(self, 'sel', i), self.render_connect()))
+                rows.append(b)
+            if not usb:
+                r = hbox(20, margin_start=10)
+                r.set_size_request(-1, 64)
+                r.append(icon('usb', 'muted', 24))
+                tx = vbox(2, valign=Gtk.Align.CENTER)
+                tx.append(label('Kein Drucker am USB-Kabel', 'rowname', xalign=0))
+                tx.append(label('Kabel einstecken, dann wird neu gesucht', 'small', xalign=0))
+                r.append(tx)
+                rows.append(r)
+            if not net:
+                rows.prepend(label('Im WLAN noch nichts gefunden. Ist der Drucker im selben WLAN?', 'small', wrap=True, margin_bottom=10))
+        col.append(rows)
+        col.append(label('Treiber braucht es nicht, wenn der Drucker IPP Everywhere kann (fast alle neueren).', 'note', wrap=True, margin_top=18))
+        root = Gtk.Overlay()
+        root.set_child(col)
+        btn = button('Verbinden', 'main')
+        btn.set_sensitive(self.sel is not None and self.sel < len(items))
+        btn.connect('clicked', lambda *_: self.do_connect(items[self.sel]))
+        root.add_overlay(self.button_row([btn]))
+        self.show('connect', root, back=self.connect_back)
+
+    def do_connect(self, item):
+        kind, d = item
+        page = self.centered(Ring(pct=None, spin=True, child=printer_picture()), 'Wird verbunden …', [d['name']])
+        self.show('connecting', page)
+
+        def work():
+            if kind == 'net':
+                code, out = helper('add', safe_name(d['name']), d['uri'])
+            else:
+                code, out = helper('add-usb', safe_name(d['name']))
+            if code == 0 and not read_lpoptions_default():
+                set_default(safe_name(d['name']))
+            GLib.idle_add(done, code, out)
+
+        def done(code, out):
+            if code == 0:
+                self.refresh(then=self.show_home)
+            else:
+                self.render_connect()
+                if code not in (126, 127):
+                    msg = out.strip().splitlines()[-1] if out.strip() else ''
+                    self.toast('Verbinden hat nicht geklappt', msg)
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---------- 10 · Drucker (Liste)
+    def show_printers(self):
+        col = vbox(halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=96)
+        col.set_size_request(540, -1)
+        col.append(label('Drucker', 'h1'))
+        col.append(label('Printer zeigt immer den Standard-Drucker', 'lead', margin_top=8))
+        rows = vbox(margin_top=26)
+        dflt = self.cur['name'] if self.cur else None
+        for p in self.printers:
+            std = p['name'] == dflt
+            st = p if std else p
+            r = hbox(20)
+            r.set_size_request(-1, 66)
+            known = 'state' in p
+            off = known and p['state'] == 'offline'
+            if off:
+                r.add_css_class('dim')
+            r.append(icon('usb' if connection_of(p.get('uri')) == 'USB' else 'wifi', 'muted' if off else P, 24))
+            tx = vbox(2, hexpand=True, valign=Gtk.Align.CENTER)
+            nm = hbox(10)
+            nm.append(label(p['info'], 'rowname', xalign=0))
+            if std:
+                b = label('Standard', 'badge')
+                b.set_valign(Gtk.Align.CENTER)
+                nm.append(b)
+            tx.append(nm)
+            state = '' if not known else ('nicht verbunden' if off else 'Problem: ' + p['problem'][0] if p.get('problem') else 'druckt' if p['state'] == 'printing' else 'bereit')
+            tx.append(label(' · '.join(x for x in (connection_of(p.get('uri')), state) if x), 'small', xalign=0))
+            r.append(tx)
+            if std and known and not off and p['markers']:
+                toner = [m for m in p['markers'] if m['kind'] == 'toner' and m['level'] >= 0]
+                dr = hbox(10, valign=Gtk.Align.CENTER)
+                bl = next((m for m in toner if m['key'] == 'black'), None)
+                co = [m for m in toner if m['key'] != 'black']
+                if bl:
+                    dr.append(drop_icon(bl['level'], False, 22))
+                if co:
+                    dr.append(drop_icon(min(m['level'] for m in co), True, 22))
+                r.append(dr)
+            elif not std:
+                lb = Gtk.Button(label='Als Standard', valign=Gtk.Align.CENTER)
+                lb.add_css_class('link')
+                lb.connect('clicked', lambda *_x, n=p['name']: self.make_default(n))
+                r.append(lb)
+            self.attach_menu(r, p, std)
+            rows.append(r)
+        r = hbox(20)
+        r.set_size_request(-1, 66)
+        r.append(icon('file', R, 24))
+        tx = vbox(2, valign=Gtk.Align.CENTER)
+        tx.append(label('Als PDF drucken', 'rowname', xalign=0))
+        tx.append(label('Immer da, speichert eine Datei', 'small', xalign=0))
+        r.append(tx)
+        rows.append(r)
+        col.append(rows)
+        col.append(label('Rechtsklick auf einen Drucker zum Entfernen', 'note', margin_top=14))
+        root = Gtk.Overlay()
+        root.set_child(col)
+        btn = button('Drucker hinzufügen', 'main', glyph='plus')
+        btn.connect('clicked', lambda *_: self.show_connect(self.show_printers))
+        root.add_overlay(self.button_row([btn]))
+        self.show('printers', root, back=self.show_home)
+        if not TEST:
+            def work():
+                for p in self.printers:
+                    if 'state' not in p:
+                        printer_status(p)
+                GLib.idle_add(lambda: self.page == 'printers' and self.show_printers() and False)
+            if any('state' not in p for p in self.printers):
+                threading.Thread(target=work, daemon=True).start()
+
+    def attach_menu(self, row, p, std):
+        pop = Gtk.Popover(has_arrow=False)
+        pop.add_css_class('choices')
+        col = vbox(2)
+        for text, glyph, color, cb in (('Als Standard', 'star', P, lambda: self.make_default(p['name'])),
+                                       ('Entfernen', 'trash', R, lambda: self.remove_printer(p))):
+            if text == 'Als Standard' and std:
+                continue
+            b = Gtk.Button()
+            b.add_css_class('choice')
+            rr = hbox(12)
+            rr.append(icon(glyph, color, 20))
+            rr.append(label(text, 'optname', xalign=0))
+            b.set_child(rr)
+            b.connect('clicked', lambda *_x, cb=cb: (pop.popdown(), cb()))
+            col.append(b)
+        pop.set_child(col)
+        pop.set_parent(row)
+        g = Gtk.GestureClick(button=3)
+        g.connect('pressed', lambda *_: pop.popup())
+        row.add_controller(g)
+
+    def make_default(self, name):
+        if not TEST:
+            set_default(name)
+        self.refresh(then=self.show_printers)
+
+    def remove_printer(self, p):
+        d = Adw.AlertDialog(heading=f'„{p["info"]}“ entfernen?', body='Du kannst ihn jederzeit wieder hinzufügen.')
+        d.add_response('no', 'Abbrechen')
+        d.add_response('yes', 'Entfernen')
+        d.set_response_appearance('yes', Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def answered(dlg, res):
+            if res == 'yes':
+                code, out = helper('remove', p['name'])
+                self.failed(code, out)
+                self.refresh(then=self.show_printers)
+        d.connect('response', answered)
+        d.present(self)
+
+    # ---------- 3 · Toner
+    def show_toner(self):
+        c = self.cur
+        if not c:
+            return self.show_home()
+        warn = self.conf.get('warn', 15)
+        toner = [m for m in c['markers'] if m['kind'] == 'toner' and m['level'] >= 0]
+        drum = next((m for m in c['markers'] if m['kind'] == 'drum' and m['level'] >= 0), None)
+        black = next((m for m in toner if m['key'] == 'black'), None)
+        colors = [m for m in toner if m['key'] != 'black']
+        low = [m['name'] for m in toner if m['level'] <= warn]
+        sub = (', '.join(low) + (' ist' if len(low) == 1 else ' sind') + ' bald leer') if low else 'Alles gut gefüllt'
+        if low and black and black['level'] > 50 and 'Schwarz' not in low:
+            sub += ', Schwarz reicht noch lange'
+        root = vbox(halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=96)
+        root.append(label('Toner', 'h1'))
+        root.append(label(sub, 'lead', margin_top=8))
+        cols = hbox(90, halign=Gtk.Align.CENTER, margin_top=40)
+        if black:
+            left = vbox(halign=Gtk.Align.CENTER)
+            left.append(label('SCHWARZWEISS', 'sec'))
+            inner = vbox(valign=Gtk.Align.CENTER)
+            num = hbox(0, halign=Gtk.Align.CENTER)
+            num.append(label(str(black['level']), 'pct'))
+            pc = label('%', 'pctsign', valign=Gtk.Align.END, margin_bottom=12)
+            num.append(pc)
+            inner.append(num)
+            inner.append(label('Schwarz', 'small'))
+            left.append(Ring(size=200, pct=black['level'], colors=(K, '#46575A'), child=inner))
+            left.get_last_child().set_margin_top(18)
+            cols.append(left)
+        if colors:
+            right = vbox(valign=Gtk.Align.START)
+            right.append(label('FARBE', 'sec', xalign=0, margin_bottom=8))
+            hexes = {'cyan': P, 'magenta': R, 'yellow': O}
+            for m in colors:
+                top = hbox()
+                top.append(label(m['name'], 'rowname', xalign=0, hexpand=True))
+                top.append(label(f'{m["level"]} %', 'small strong' + (' alert' if m['level'] <= warn else '')))
+                right.append(top)
+                bar = Bar(m['level'], hexes.get(m['key'], P))
+                bar.set_margin_top(9)
+                bar.set_margin_bottom(20)
+                right.append(bar)
+            cols.append(right)
+        if not toner:
+            cols.append(label('Dieser Drucker meldet keinen Tonerstand.', 'lead'))
+        root.append(cols)
+        foot = hbox(56, halign=Gtk.Align.CENTER, margin_top=50)
+        if drum:
+            d = hbox(16)
+            d.append(label('Trommel', 'rowname'))
+            d.append(label(f'{drum["level"]} %', 'small strong'))
+            foot.append(d)
+        imp = c.get('attrs', {}).get('printer-impressions-completed')
+        if imp and imp.isdigit():
+            d = hbox(16)
+            d.append(label('Gedruckt', 'rowname'))
+            d.append(label(f'{int(imp):,} Seiten'.replace(',', '.'), 'small'))
+            foot.append(d)
+        d = hbox(16)
+        d.append(label('Warnen ab', 'rowname'))
+
+        def set_warn(v):
+            self.conf['warn'] = int(v.split()[0])
+            save_conf(self.conf)
+        d.append(seg(['10 %', '15 %', '25 %'], f'{warn} %', set_warn))
+        foot.append(d)
+        root.append(foot)
+        self.show('toner', root, back=self.show_home)
+
+    # ---------- Aufträge
+    def show_jobs(self):
+        lst = jobs() if not TEST else [{'id': 'L-12', 'printer': 'Laserdrucker', 'title': 'Rechnung_2026-12-25.pdf', 'active': False}]
+        col = vbox(halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=96)
+        col.set_size_request(520, -1)
+        col.append(label('Aufträge', 'h1'))
+        col.append(label(f'{len(lst)} offen' if lst else 'Keine offenen Aufträge', 'lead', margin_top=8))
+        rows = vbox(margin_top=26)
+        names = {p['name']: p['info'] for p in self.printers}
+        for j in lst:
+            r = hbox(20)
+            r.set_size_request(-1, 62)
+            r.append(icon('file', P if j['active'] else 'muted', 24))
+            tx = vbox(2, hexpand=True, valign=Gtk.Align.CENTER)
+            tx.append(label(j['title'], 'rowname', xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE))
+            tx.append(label(('Druckt gerade' if j['active'] else 'Wartet') + ' · ' + names.get(j['printer'], j['printer']), 'small', xalign=0))
+            r.append(tx)
+            b = Gtk.Button(label='Abbrechen', valign=Gtk.Align.CENTER)
+            b.add_css_class('link')
+            b.connect('clicked', lambda *_x, jid=j['id']: (cancel_job(jid), self.show_jobs()))
+            r.append(b)
+            rows.append(r)
+        col.append(rows)
+        self.show('jobs', col, back=self.show_home)
+        if lst and not TEST:
+            GLib.timeout_add_seconds(5, lambda: self.page == 'jobs' and self.show_jobs() and False)
+
+
+    # ---------- 6 · Drucken
+    def pick_file(self):
+        d = Gtk.FileDialog(title='Datei zum Drucken wählen')
+        f = Gtk.FileFilter()
+        f.set_name('PDF, Bilder und Text')
+        for m in ('application/pdf', 'image/*', 'text/plain'):
+            f.add_mime_type(m)
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(f)
+        d.set_filters(store)
+        docs = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS)
+        if docs and os.path.isdir(docs):
+            d.set_initial_folder(Gio.File.new_for_path(docs))
+
+        def done(dlg, res):
+            try:
+                gf = dlg.open_finish(res)
+            except GLib.Error:
+                return
+            if gf and gf.get_path():
+                self.show_print(gf.get_path())
+        d.open(self, None, done)
+
+    def default_opts(self):
+        o = {'copies': 1, 'pages': '', 'pages_label': 'Alle', 'nup': 1, 'color': True, 'quality': 'Normal', 'saver': False,
+             'media': 'A4', 'media_type': 'Normal', 'landscape': False, 'scaling': 'Anpassen', 'sides': 'Aus'}
+        o.update(self.conf.get('print', {}))
+        o['copies'], o['pages'], o['pages_label'] = 1, '', 'Alle'
+        return o
+
+    def show_print(self, path, target=None):
+        if not path or not os.path.exists(path):
+            return self.show_home()
+        self.doc = Document(path)
+        if not hasattr(self, 'opts') or getattr(self, 'opts_path', None) != path:
+            self.opts = self.default_opts()
+            self.opts_path = path
+            self.target = (self.cur['name'] if self.cur and self.cur['state'] != 'offline' else '__pdf__')
+            if self.cur and self.cur['duplex'] and 'sides' not in self.conf.get('print', {}):
+                self.opts['sides'] = 'Lange Seite'
+        if target:
+            self.target = target
+        self.render_print()
+
+    def render_print(self):
+        o, doc = self.opts, self.doc
+        prn = next((p for p in self.printers if p['name'] == self.target), None)
+        if prn and 'state' not in prn and not TEST:
+            printer_status(prn)
+        is_pdf = self.target == '__pdf__'
+        root = Gtk.Overlay()
+        main = vbox(margin_top=70)
+        main.append(label(doc.name, 'h1', ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=40))
+        src = os.path.dirname(doc.path)
+        n = doc.n_pages
+        main.append(label(f'{n} Seite{"n" if n != 1 else ""} · aus {nice_dir(src) or "/"}', 'lead', margin_top=6))
+        body = hbox(0, margin_top=26)
+        left = vbox(margin_start=24)
+        self.preview = Preview(doc, on_page=lambda i: setattr(self.dots, 'cur', i) or self.dots.queue_draw())
+        left.append(self.preview)
+        self.dots = Dots(n)
+        self.dots.set_margin_top(4)
+        left.append(self.dots)
+        body.append(left)
+
+        def upd(key, conv=None):
+            def f(v):
+                o[key] = conv(v) if conv else v
+                self.conf['print'] = {k: o[k] for k in ('nup', 'color', 'quality', 'saver', 'media', 'media_type', 'landscape', 'scaling', 'sides')}
+                save_conf(self.conf)
+                self.render_print()
+            return f
+        # Drucker-Auswahl
+        popts = []
+        for p in self.printers:
+            st = p.get('state')
+            sub = (connection_of(p.get('uri')) + ' · ' + ('bereit' if st in ('idle', 'printing') else 'nicht verbunden' if st == 'offline' else 'bereit' if st is None else 'Problem')).strip(' ·')
+            popts.append((p['info'], sub, 'printer', P, p['name']))
+        popts.append(('Als PDF drucken', 'Speichert eine PDF-Datei', 'file', R, '__pdf__'))
+        popts.append(('Drucker hinzufügen …', None, 'plus', '#5D6D6E', '__add__'))
+        cur_label = 'Als PDF' if is_pdf else (prn['info'] if prn else '—')
+
+        def pick_target(v):
+            if v == '__add__':
+                return self.show_connect(lambda: self.show_print(self.doc.path))
+            self.target = v
+            self.render_print()
+        c1 = vbox(margin_start=16)
+        c1.set_size_request(282, -1)
+        c1.append(sec_label('Druck'))
+        c1.append(opt_row('printer', P, 'Drucker', choice(popts, cur_label, pick_target)))
+        c1.append(opt_row('copies', P, 'Kopien', choice([str(i) for i in range(1, 11)] + ['15', '20'], str(o['copies']), upd('copies', int))))
+        c1.append(opt_row('pages', P, 'Seiten', self.pages_choice()))
+        c1.append(opt_row('grid', P, 'Seiten pro Blatt', choice(['1', '2', '4', '6', '9'], str(o['nup']), upd('nup', int))))
+        can_color = is_pdf or not prn or prn.get('color', True)
+        c1.append(opt_row('palette', R, 'Farbe', choice(['Farbe', 'Schwarzweiß'], 'Farbe' if o['color'] and can_color else 'Schwarzweiß',
+                                                        upd('color', lambda v: v == 'Farbe'), sensitive=can_color)))
+        c1.append(opt_row('spark', O, 'Qualität', choice(list(QUALITY), 'Entwurf' if o['saver'] else o['quality'], upd('quality'), sensitive=not o['saver'])))
+        c1.append(opt_row('leaf', P, 'Toner sparen', switch(o['saver'], upd('saver'), sensitive=not is_pdf)))
+        body.append(c1)
+        c2 = vbox(margin_start=36)
+        c2.set_size_request(270, -1)
+        c2.append(sec_label('Papier'))
+        media = [m for m, kw in MEDIA if not prn or not prn.get('media') or kw in prn['media'] or m == 'A4']
+        c2.append(opt_row('size', P, 'Papierformat', choice(media, o['media'], upd('media'))))
+        mtypes = [m for m, kw in MEDIA_TYPES if not prn or not prn.get('media_types') or kw in prn['media_types'] or m == 'Normal']
+        c2.append(opt_row('layers', P, 'Papierart', choice(mtypes, o['media_type'], upd('media_type'), sensitive=not is_pdf)))
+        c2.append(opt_row('orient', P, 'Ausrichtung', choice(['Hoch', 'Quer'], 'Quer' if o['landscape'] else 'Hoch', upd('landscape', lambda v: v == 'Quer'))))
+        c2.append(opt_row('scale', O, 'Skalierung', choice(list(SCALING), o['scaling'], upd('scaling'))))
+        can_duplex = not is_pdf and (not prn or prn.get('duplex', True))
+        c2.append(opt_row('duplex', R, 'Beidseitig', choice(list(SIDES), o['sides'] if can_duplex else 'Aus', upd('sides'), sensitive=can_duplex)))
+        body.append(c2)
+        main.append(body)
+        root.set_child(main)
+        btn = button('Als PDF speichern' if is_pdf else 'Drucken', 'main', 300, glyph='file' if is_pdf else 'printer')
+        btn.connect('clicked', lambda *_: self.do_print())
+        root.add_overlay(self.button_row([btn], halign=Gtk.Align.END, margin_end=48))
+        self.show('print', root, back=self.show_home)
+
+    def pages_choice(self):
+        o = self.opts
+        n = self.doc.n_pages
+        opts = ['Alle', 'Diese Seite', 'Ungerade', 'Gerade', 'Eigene Auswahl …']
+        mb = choice(opts, o['pages_label'], lambda v: self.set_pages(v))
+        return mb
+
+    def set_pages(self, v):
+        o, n = self.opts, self.doc.n_pages
+        if v == 'Alle':
+            o['pages'], o['pages_label'] = '', 'Alle'
+        elif v == 'Diese Seite':
+            p = self.preview.page + 1
+            o['pages'], o['pages_label'] = str(p), f'Seite {p}'
+        elif v in ('Ungerade', 'Gerade'):
+            start = 1 if v == 'Ungerade' else 2
+            o['pages'], o['pages_label'] = ','.join(str(i) for i in range(start, n + 1, 2)) or '1', v
+        else:
+            d = Adw.AlertDialog(heading='Welche Seiten?', body=f'Zum Beispiel 1-3, 5 (das Dokument hat {n} Seiten)')
+            e = Gtk.Entry(text=o['pages'])
+            e.add_css_class('line')
+            d.set_extra_child(e)
+            d.add_response('no', 'Abbrechen')
+            d.add_response('ok', 'Übernehmen')
+            d.set_default_response('ok')
+
+            def answered(dlg, res):
+                t = re.sub(r'\s+', '', e.get_text())
+                if res == 'ok' and re.fullmatch(r'\d+(-\d+)?(,\d+(-\d+)?)*', t):
+                    o['pages'], o['pages_label'] = t, t
+                self.render_print()
+            d.connect('response', answered)
+            d.present(self)
+            return
+        self.render_print()
+
+    def do_print(self):
+        o, doc = self.opts, self.doc
+        if TEST:
+            return
+        if self.target == '__pdf__':
+            d = Gtk.FileDialog(title='Als PDF speichern', initial_name=os.path.splitext(doc.name)[0] + '.pdf')
+            docs = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS)
+            if docs and os.path.isdir(docs):
+                d.set_initial_folder(Gio.File.new_for_path(docs))
+
+            def done(dlg, res):
+                try:
+                    gf = dlg.save_finish(res)
+                except GLib.Error:
+                    return
+                ok, err = print_to_pdf(doc.path, o, gf.get_path())
+                if ok:
+                    self.toast('Als PDF gespeichert', nice_dir(gf.get_path()))
+                    self.show_home()
+                else:
+                    self.toast('Speichern hat nicht geklappt', err.strip().splitlines()[-1] if err.strip() else '')
+            d.save(self, None, done)
+            return
+        jid, out = submit(self.target, doc.path, o, doc.name)
+        if not jid:
+            return self.toast('Drucken hat nicht geklappt', out.strip().splitlines()[-1] if out.strip() else '')
+        total = (len(self.pages_list(o['pages'], doc.n_pages)) if o['pages'] else doc.n_pages)
+        total = math.ceil(total / o['nup']) * o['copies']
+        self.show_printing(jid, doc.name, total)
+
+    @staticmethod
+    def pages_list(spec, n):
+        res = []
+        for part in spec.split(','):
+            if '-' in part:
+                a, b = part.split('-')
+                res += list(range(int(a), min(int(b), n) + 1))
+            elif part:
+                res.append(int(part))
+        return res
+
+    # ---------- 7 · Druckt
+    def show_printing(self, jid, title, total, done_pages=None, finished=False):
+        self.watch_job = jid
+        prn = jid.rsplit('-', 1)[0]
+        if finished:
+            ring = Ring(pct=100, child=icon('check', P, 56, 2))
+            page = self.centered(ring, 'Fertig gedruckt', [title], top=96)
+            self.show('printing', page, back=self.show_home)
+            GLib.timeout_add_seconds(3, lambda: self.page == 'printing' and self.refresh(then=self.show_home) and False)
+            return
+        inner = vbox(valign=Gtk.Align.CENTER)
+        if done_pages is not None and total:
+            num = hbox(0, halign=Gtk.Align.CENTER)
+            num.append(label(str(min(done_pages, total)), 'pct'))
+            num.append(label(f' / {total}', 'pctsign', valign=Gtk.Align.END, margin_bottom=12))
+            inner.append(num)
+            inner.append(label('Seiten', 'small'))
+            ring = Ring(pct=100 * min(done_pages, total) / total, colors=(P, '#B07D1A'), child=inner)
+        else:
+            ring = Ring(pct=None, spin=True, child=printer_picture(size=100))
+        waiting = [j for j in (jobs(prn) if not TEST else [{'id': 'L-13', 'title': 'Rechnung_2026-12-25.pdf', 'active': False}]) if j['id'] != jid]
+        extra = vbox(margin_top=22)
+        for j in waiting[:3]:
+            r = hbox(16, halign=Gtk.Align.CENTER)
+            r.append(icon('file', 'muted', 22))
+            tx = vbox(1)
+            tx.append(label(j['title'], 'rowname', xalign=0))
+            tx.append(label('Wartet', 'small', xalign=0))
+            r.append(tx)
+            extra.append(r)
+        cancel = button('Abbrechen', 'second', 240)
+        cancel.connect('clicked', lambda *_: (cancel_job(jid), self.refresh(then=self.show_home)))
+        page = self.centered(ring, f'Druckt {title}', ['Wird gerade gedruckt'], [cancel], extra=extra, top=96)
+        self.show('printing', page, back=self.show_home)
+        if not TEST:
+            GLib.timeout_add_seconds(2, self.check_job, jid, title, total, done_pages)
+
+    def check_job(self, jid, title, total, last):
+        if self.page != 'printing' or self.watch_job != jid:
+            return False
+
+        def work():
+            state, done = job_progress(jid)
+            GLib.idle_add(after, state, done)
+
+        def after(state, done):
+            if self.page != 'printing' or self.watch_job != jid:
+                return False
+            if state in ('completed', 'gone'):
+                self.show_printing(jid, title, total, finished=True)
+            elif state in ('canceled', 'aborted'):
+                self.refresh(then=self.show_home)
+            elif state == 'stopped':
+                self.refresh(then=self.show_home)  # Startseite zeigt dann das Problem
+            elif done != last:
+                self.show_printing(jid, title, total, done)
+            else:
+                GLib.timeout_add_seconds(2, self.check_job, jid, title, total, last)
+            return False
+        threading.Thread(target=work, daemon=True).start()
+        return False
+
+    # ---------- 4 · Scannen
+    def show_scan(self, scanning=False, status=None, pct=None):
+        sc = self.scanner_list or []
+        if not sc:
+            return self.toast('Kein Scanner gefunden', 'Der Drucker muss eingeschaltet und im selben WLAN sein.')
+        conf = self.conf.setdefault('scan', {'art': 'Dokument', 'farbe': 'Grau', 'ocr': True})
+        dev = conf.get('dev') if conf.get('dev') in [s['dev'] for s in sc] else sc[0]['dev']
+        root = Gtk.Overlay()
+        body = hbox(0, margin_top=118, halign=Gtk.Align.CENTER)
+        last = self.scan_pages[-1][0] if self.scan_pages else None
+        prev = ScanPreview(last, scanning)
+        prev.set_margin_end(80)
+        prev.set_valign(Gtk.Align.START)
+        body.append(prev)
+        right = vbox()
+        right.set_size_request(440, -1)
+        right.append(label('Scannen', 'h1', xalign=0))
+        n = len(self.scan_pages)
+        right.append(label(status or (f'Seite {n + 1} wird gescannt …' if scanning else ('Lege das Blatt auf die Glasplatte.' if not n else f'{n} Seite{"n" if n > 1 else ""} gescannt, lege die nächste auf.')),
+                           'lead', xalign=0, margin_top=8))
+        rows = vbox(margin_top=18)
+
+        def upd(k):
+            def f(v):
+                conf[k] = v
+                save_conf(self.conf)
+            return f
+        if len(sc) > 1:
+            rows.append(opt_row(None, None, 'Scanner', choice([(s['name'], None, None, None, s['dev']) for s in sc],
+                                                              next(s['name'] for s in sc if s['dev'] == dev), lambda v: (upd('dev')(v), self.show_scan())), height=54))
+        rows.append(opt_row(None, None, 'Art', seg(['Dokument', 'Foto'], conf['art'], upd('art')), height=54))
+        rows.append(opt_row(None, None, 'Farbe', seg(['Farbe', 'Grau', 'S/W'], conf['farbe'], upd('farbe')), height=54))
+        has_ocr = bool(shutil.which('ocrmypdf')) or TEST
+        rows.append(opt_row(None, None, 'Text erkennen', switch(conf['ocr'] and has_ocr, upd('ocr'), sensitive=has_ocr), height=58,
+                            sub='PDF wird durchsuchbar' if has_ocr else 'ocrmypdf ist nicht installiert'))
+        folder = Gtk.Button()
+        folder.add_css_class('value')
+        fb = hbox(8)
+        fb.append(icon('cloud' if (cloud_dir() or '~') in default_scan_dir() else 'folder', P, 18))
+        fb.append(Gtk.Label(label=nice_dir(default_scan_dir()) if not TEST else 'Cloud / Scans'))
+        fb.append(icon('chev', 'muted', 16))
+        folder.set_child(fb)
+        folder.connect('clicked', lambda *_: self.pick_scan_dir())
+        rows.append(opt_row(None, None, 'Speichern in', folder, height=54))
+        for r in rows:
+            r.set_sensitive(not scanning)
+        right.append(rows)
+        if scanning and pct is not None:
+            pb = Gtk.ProgressBar(fraction=pct / 100, margin_top=18)
+            pb.add_css_class('thin')
+            right.append(pb)
+        body.append(right)
+        root.set_child(body)
+        if scanning:
+            b = button('Abbrechen', 'second', 210)
+            b.connect('clicked', lambda *_: self.cancel_scan())
+            btns = [b]
+        else:
+            b = button('Scannen', 'main', 210, glyph='scan')
+            b.connect('clicked', lambda *_: self.start_scan(dev))
+            btns = [b]
+            if self.scan_pages:
+                b2 = button('Fertig', 'second', 210)
+                b2.connect('clicked', lambda *_: self.show_scan_done())
+                btns = [b2, b]
+        row = self.button_row(btns, halign=Gtk.Align.START)
+        row.set_margin_start(max(0, 500 - 60))
+        root.add_overlay(row)
+        self.show('scan', root, back=None if scanning else self.leave_scan)
+
+    def leave_scan(self):
+        if self.scan_pages:
+            return self.show_scan_done()
+        self.show_home()
+
+    def pick_scan_dir(self):
+        d = Gtk.FileDialog(title='Ordner für Scans')
+        cur = default_scan_dir()
+        if os.path.isdir(cur):
+            d.set_initial_folder(Gio.File.new_for_path(cur))
+
+        def done(dlg, res):
+            try:
+                gf = dlg.select_folder_finish(res)
+            except GLib.Error:
+                return
+            self.conf['scan_dir'] = gf.get_path()
+            save_conf(self.conf)
+            self.show_scan()
+        d.select_folder(self, None, done)
+
+    def start_scan(self, dev):
+        conf = self.conf['scan']
+        mode = {'Farbe': 'Color', 'Grau': 'Gray', 'S/W': 'Lineart'}[conf['farbe']]
+        dpi = 600 if conf['art'] == 'Foto' else 300
+        out = os.path.join(self.scan_tmp, f'seite-{len(self.scan_pages) + 1:03d}-{int(time.time())}.png')
+        self.scan_proc = []
+        self.show_scan(scanning=True, pct=0)
+
+        def prog(p):
+            GLib.idle_add(lambda: self.page == 'scan' and self.show_scan(scanning=True, pct=p) and False)
+
+        def work():
+            code, err = scan_page(dev, mode, dpi, out, prog, self.scan_proc)
+            GLib.idle_add(done, code, err)
+
+        def done(code, err):
+            if code == 0 and os.path.exists(out) and os.path.getsize(out) > 0:
+                self.scan_pages.append((out, dpi))
+                self.show_scan_done()
+            else:
+                self.show_scan()
+                if self.scan_proc and self.scan_proc[0].returncode not in (-15,):
+                    self.toast('Scannen hat nicht geklappt', err.splitlines()[-1] if err else 'Ist der Drucker an?')
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def cancel_scan(self):
+        for p in self.scan_proc:
+            try:
+                p.terminate()
+            except Exception:
+                pass
+
+    # ---------- 5 · Scan fertig
+    def show_scan_done(self, saving=None):
+        pages = self.scan_pages
+        if not pages:
+            return self.show_scan()
+        root = Gtk.Overlay()
+        col = vbox(halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=96)
+        n = len(pages)
+        self.scan_name = getattr(self, 'scan_name', None) or datetime.datetime.now().strftime('Scan_%Y-%m-%d_%H-%M.pdf')
+        col.append(label(f'{n} Seite{"n" if n > 1 else ""} gescannt', 'h1'))
+        col.append(label(saving or self.scan_name, 'lead', margin_top=8))
+        thumbs = hbox(34, halign=Gtk.Align.CENTER, margin_top=40)
+        for i, (png, dpi) in enumerate(pages[-5:] if n > 5 else pages):
+            idx = i + max(0, n - 5)
+            t = vbox()
+            pic = ScanPreview(png, False, w=118, h=162, thumb=True, selected=idx == n - 1)
+            t.append(pic)
+            t.append(label(f'Seite {idx + 1}', 'small', margin_top=12))
+            self.thumb_menu(pic, idx)
+            thumbs.append(t)
+        add = Gtk.Button()
+        add.add_css_class('tile')
+        ab = vbox()
+        dash = Gtk.DrawingArea()
+        dash.set_size_request(118, 162)
+        dash.set_draw_func(self.draw_dashed)
+        ab.append(dash)
+        ab.append(label('Seite dazu', 'small', margin_top=12))
+        add.set_child(ab)
+        add.connect('clicked', lambda *_: self.show_scan())
+        add.set_sensitive(saving is None)
+        thumbs.append(add)
+        col.append(thumbs)
+        col.append(label('Rechtsklick auf eine Seite zum Drehen oder Löschen', 'note', margin_top=26))
+        root.set_child(col)
+        b1 = button('Nochmal scannen', 'second', 240)
+        b1.connect('clicked', lambda *_: self.discard_scan())
+        b2 = button('Als PDF speichern', 'main', 240)
+        b2.connect('clicked', lambda *_: self.save_scan())
+        for b in (b1, b2):
+            b.set_sensitive(saving is None)
+        root.add_overlay(self.button_row([b1, b2]))
+        self.show('scandone', root, back=None if saving else self.ask_discard)
+
+    def draw_dashed(self, area, cr, w, h, *_):
+        cr.set_source_rgb(*hexrgb('#C5D0CF'))
+        cr.set_line_width(2)
+        cr.set_dash([6, 5])
+        cr.rectangle(1, 1, w - 2, h - 2)
+        cr.stroke()
+        cr.set_dash([])
+        cr.set_source_rgb(*hexrgb('#5D6D6E'))
+        cr.set_line_width(1.8)
+        cr.move_to(w / 2 - 12, h / 2)
+        cr.line_to(w / 2 + 12, h / 2)
+        cr.move_to(w / 2, h / 2 - 12)
+        cr.line_to(w / 2, h / 2 + 12)
+        cr.stroke()
+
+    def thumb_menu(self, widget, idx):
+        pop = Gtk.Popover(has_arrow=False)
+        pop.add_css_class('choices')
+        col = vbox(2)
+        for text, glyph, color, cb in (('Drehen', 'rotate', P, lambda: self.rotate_page(idx)), ('Löschen', 'trash', R, lambda: self.delete_page(idx))):
+            b = Gtk.Button()
+            b.add_css_class('choice')
+            rr = hbox(12)
+            rr.append(icon(glyph, color, 20))
+            rr.append(label(text, 'optname', xalign=0))
+            b.set_child(rr)
+            b.connect('clicked', lambda *_x, cb=cb: (pop.popdown(), cb()))
+            col.append(b)
+        pop.set_child(col)
+        pop.set_parent(widget)
+        g = Gtk.GestureClick(button=3)
+        g.connect('pressed', lambda *_: pop.popup())
+        widget.add_controller(g)
+
+    def rotate_page(self, idx):
+        png, dpi = self.scan_pages[idx]
+        pb = GdkPixbuf.Pixbuf.new_from_file(png).rotate_simple(GdkPixbuf.PixbufRotation.CLOCKWISE)
+        pb.savev(png, 'png', [], [])
+        self.show_scan_done()
+
+    def delete_page(self, idx):
+        png, dpi = self.scan_pages.pop(idx)
+        try:
+            os.remove(png)
+        except OSError:
+            pass
+        self.show_scan_done() if self.scan_pages else self.show_scan()
+
+    def ask_discard(self):
+        d = Adw.AlertDialog(heading='Scan verwerfen?', body='Die gescannten Seiten sind noch nicht gespeichert.')
+        d.add_response('no', 'Zurück')
+        d.add_response('yes', 'Verwerfen')
+        d.set_response_appearance('yes', Adw.ResponseAppearance.DESTRUCTIVE)
+        d.connect('response', lambda dlg, res: res == 'yes' and (self.clear_scan(), self.show_home()))
+        d.present(self)
+
+    def clear_scan(self):
+        for png, dpi in self.scan_pages:
+            try:
+                os.remove(png)
+            except OSError:
+                pass
+        self.scan_pages = []
+        self.scan_name = None
+
+    def discard_scan(self):
+        self.clear_scan()
+        self.show_scan()
+
+    def save_scan(self):
+        folder = default_scan_dir()
+        name = self.scan_name
+        ocr = self.conf.get('scan', {}).get('ocr') and shutil.which('ocrmypdf')
+        self.show_scan_done(saving='Wird gespeichert …' if not ocr else 'Text wird erkannt …')
+
+        def work():
+            try:
+                os.makedirs(folder, exist_ok=True)
+                out = os.path.join(folder, name)
+                base, i = out[:-4], 2
+                while os.path.exists(out):
+                    out = f'{base}_{i}.pdf'
+                    i += 1
+                tmp = os.path.join(self.scan_tmp, 'scan.pdf')
+                dpi = self.scan_pages[0][1]
+                pages_to_pdf([p for p, d in self.scan_pages], dpi, tmp)
+                if ocr:
+                    ocr_pdf(tmp)
+                shutil.copyfile(tmp, out)
+                GLib.idle_add(done, out, None)
+            except Exception as e:
+                GLib.idle_add(done, None, str(e))
+
+        def done(out, err):
+            if out:
+                self.clear_scan()
+                self.show_home()
+                d = Adw.AlertDialog(heading='Gespeichert', body=f'{os.path.basename(out)}\nin {nice_dir(os.path.dirname(out))}')
+                d.add_response('ok', 'OK')
+                d.add_response('open', 'Ordner öffnen')
+                d.connect('response', lambda dlg, res: res == 'open' and Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(os.path.dirname(out)), None))
+                d.present(self)
+            else:
+                self.show_scan_done()
+                self.toast('Speichern hat nicht geklappt', err)
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---------- Testansichten für Bildschirmfotos
+    def test_view(self):
+        v = TEST
+        sample = os.environ.get('FEDER_PRINTER_FILE', '')
+        if v in ('scannen', 'scanfertig'):
+            for i in range(3 if v == 'scanfertig' else 0):
+                self.scan_pages.append((os.environ.get('FEDER_PRINTER_SCAN', ''), 300))
+        {'start': self.show_home, 'ohne': self.show_home, 'aus': self.show_home, 'problem': self.show_home,
+         'verbinden': lambda: self.show_connect(self.show_home), 'drucker': self.show_printers, 'toner': self.show_toner,
+         'auftraege': self.show_jobs, 'drucken': lambda: self.show_print(sample),
+         'druckt': lambda: self.show_printing('Laserdrucker-12', 'Bewerbung.pdf', 4, 2),
+         'scannen': lambda: self.show_scan(scanning=True, pct=45),
+         'scanfertig': self.show_scan_done}.get(v, self.show_home)()
+        return False
+
+
+JOB_TEST = '''{
+ NAME "job"
+ OPERATION Get-Job-Attributes
+ GROUP operation-attributes-tag
+ ATTR charset attributes-charset utf-8
+ ATTR naturalLanguage attributes-natural-language en
+ ATTR uri printer-uri $uri
+ ATTR integer job-id $job_id
+ ATTR keyword requested-attributes job-state,job-impressions-completed,job-media-sheets-completed
+}
+'''
+
+
+def job_progress(jid):
+    """(Zustand, fertige Seiten) eines Auftrags über IPP bei CUPS."""
+    prn, num = jid.rsplit('-', 1)
+    tf = os.path.join(tempfile.gettempdir(), 'feder-printer-job.test')
+    try:
+        open(tf, 'w').write(JOB_TEST)
+    except OSError:
+        pass
+    code, out = run_out(['ipptool', '-tv', '-d', f'job_id={num}', f'ipp://localhost/printers/{prn}', tf], timeout=10)
+    a = parse_ipptool(out)
+    st = a.get('job-state', '')
+    if not st:
+        code, out = run_out(['lpstat', '-o', prn])
+        return ('pending' if jid in out else 'gone'), None
+    state = {'3': 'pending', '4': 'held', '5': 'processing', '6': 'stopped', '7': 'canceled', '8': 'aborted', '9': 'completed'}.get(st, st)
+    done = a.get('job-impressions-completed') or a.get('job-media-sheets-completed')
+    return state, int(done) if done and done.isdigit() and int(done) > 0 else None
+
+
+class ScanPreview(Gtk.DrawingArea):
+    """Gescannte Seite (oder leeres Blatt). Beim Scannen läuft eine Lichtlinie über das Blatt."""
+
+    def __init__(self, png, scanning, w=230, h=316, thumb=False, selected=False):
+        super().__init__()
+        self.png, self.scanning, self.thumb, self.selected = png, scanning, thumb, selected
+        self.pix = None
+        if png and os.path.exists(png):
+            try:
+                self.pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(png, w * 2, h * 2, True)
+            except GLib.Error:
+                pass
+        self.set_size_request(w + (12 if thumb else 0), h + 12)
+        self.set_draw_func(self.draw)
+        if scanning:
+            self.add_tick_callback(lambda wd, clock: (self.queue_draw(), True)[1])
+
+    def draw(self, area, cr, W, H, *_):
+        w, h = W - (12 if self.thumb else 0), H - 12
+        x, y = (W - w) / 2, 4
+        for i in range(8, 0, -1):
+            cr.set_source_rgba(.12, .17, .18, .014)
+            cr.rectangle(x - i + 1, y - i + 6, w + 2 * i - 2, h + 2 * i - 2)
+            cr.fill()
+        cr.set_source_rgb(1, 1, 1)
+        cr.rectangle(x, y, w, h)
+        cr.fill()
+        if self.pix and not self.scanning:
+            s = min(w / self.pix.get_width(), h / self.pix.get_height())
+            cr.save()
+            cr.translate(x + (w - self.pix.get_width() * s) / 2, y + (h - self.pix.get_height() * s) / 2)
+            cr.scale(s, s)
+            Gdk.cairo_set_source_pixbuf(cr, self.pix, 0, 0)
+            cr.paint()
+            cr.restore()
+        else:
+            cr.set_source_rgba(*hexrgb(K), .85)
+            cr.rectangle(x + w * .1, y + h * .08, w * .55, h * .03)
+            cr.fill()
+            cr.set_source_rgb(*hexrgb('#D5DCDB'))
+            for i, ww in enumerate((40, 0, 100, 94, 98, 70, 0, 100, 88, 96, 60, 0, 100, 92, 45)):
+                if ww:
+                    cr.rectangle(x + w * .1, y + h * .15 + i * h * .05, w * .8 * ww / 100, h * .016)
+                    cr.fill()
+        if self.scanning:
+            t = (time.monotonic() % 2.4) / 2.4
+            ly = y + h * (t if t < .5 else 1 - t) * 2
+            g = cairo.LinearGradient(0, ly - 14, 0, ly + 14)
+            g.add_color_stop_rgba(0, .106, .549, .569, 0)
+            g.add_color_stop_rgba(.5, .106, .549, .569, .45)
+            g.add_color_stop_rgba(1, .106, .549, .569, 0)
+            cr.set_source(g)
+            cr.rectangle(x, ly - 14, w, 28)
+            cr.fill()
+            cr.set_source_rgb(*hexrgb('#1B8C91'))
+            cr.rectangle(x, ly - 1.5, w, 3)
+            cr.fill()
+        if self.selected:
+            cr.set_source_rgb(*hexrgb('#1B8C91'))
+            cr.set_line_width(2.5)
+            cr.rectangle(x - 5, y - 5, w + 10, h + 10)
+            cr.stroke()
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS, len(CSS))
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+
+    def do_activate(self):
+        win = self.get_active_window() or Window(self)
+        win.present()
+
+    def do_open(self, files, n, hint):
+        path = files[0].get_path() if files else None
+        win = self.get_active_window()
+        if win:
+            win.show_print(path)
+        else:
+            win = Window(self, open_file=path)
+        win.present()
+
+
+if __name__ == '__main__':
+    if '--version' in sys.argv:
+        print('Printer', VERSION)
+        sys.exit(0)
+    sys.exit(App().run([a for a in sys.argv if a != '--version']))

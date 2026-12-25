@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Printer
+Comment=Drucken, Scannen und Toner im Blick
+Exec=@BIN@ %f
+Icon=io.github.lianehpixel.FederPrinter
+Categories=Office;Printing;Scanning;
+Keywords=Drucker;Drucken;Scanner;Scannen;Toner;Print;Scan;
+StartupNotify=true
