@@ -344,7 +344,7 @@ def build_steps():
     add(Step('tastatur', 'System', 'Tastatur beim Start', 'S',
              'Stellt die Tastatur für das Festplatten-Passwort auf Deutsch, vorher kommt eine Sicherheitsfrage.', chk_keymap, assist='tastatur'))
     add(Step('inter', 'System', 'Schrift Inter', 'A', 'Installiert die Schrift Inter, die alle Feder-Apps nutzen, und stellt sie ein.', chk_inter, job_inter))
-    add(Step('drucker', 'System', 'Drucker', 'S', 'Du fügst deinen Drucker hinzu und druckst eine Testseite.', chk_drucker,
+    add(Step('drucker', 'System', 'Drucker', 'S', 'Du verbindest deinen Drucker in Printer und druckst eine Testseite. Ohne Printer öffnen sich die Einstellungen.', chk_drucker,
              assist='manuell'))
     # nur Laptop
     if is_laptop():
@@ -387,6 +387,8 @@ def build_steps():
     add(Step('office', A, 'Feder Office', 'L', 'Texte, Tabellen und Präsentationen.', chk_app(None, ('feder-office',)),
              lambda: feder_rpm_job('Office', r'feder-office-([0-9.]+)-linux-x86_64\.rpm$', 'releases', OFFICE_REPO),
              open_cmd=['feder-office']))
+    add(Step('printer', A, 'Feder Printer', 'L', 'Drucken, Scannen und Tonerstand an einem Ort.', chk_cmd('feder-printer'),
+             lambda: feder_term_job('Printer', r'^printer-([0-9.]+)-installieren\.sh$'), open_cmd=['feder-printer']))
     add(Step('tresor', A, 'Feder Tresor', 'L',
              'Öffnet und schließt deinen verschlüsselten Ordner. Wartet, bis du unter Cloud einen Ordner verschlüsselt hast.',
              chk_tresor_app, lambda: feder_term_job('Tresor', r'^tresor-([0-9.]+)-installieren\.sh$'),
@@ -434,6 +436,13 @@ def build_steps():
 CATS = ['System', 'Anmeldung', 'Anwendungen', 'Cloud', 'Aussehen']
 
 # Anleitungen für die Schritte, die du selbst machst (Einstellungen öffnen, dann „Erledigt“)
+def open_printer():
+    exe = os.path.join(HOME, '.local/bin/feder-printer')
+    if os.path.exists(exe) or has('feder-printer'):
+        start([exe if os.path.exists(exe) else 'feder-printer'])
+    else:
+        settings_panel('printers')
+
 MANUAL = {
     'hintergrund': ('Such dir ein Bild und eine Akzentfarbe aus', 'Einstellungen öffnen',
                     lambda: settings_panel('background', 'appearance')),
@@ -441,8 +450,7 @@ MANUAL = {
                  lambda: start([find_terminal() or 'ptyxis'])),
     'profilbild': ('Wähl in den Einstellungen ein Bild für dein Konto', 'Einstellungen öffnen',
                    lambda: settings_panel('system users', 'users')),
-    'drucker': ('Füg deinen Drucker hinzu und druck eine Testseite', 'Einstellungen öffnen',
-                lambda: settings_panel('printers')),
+    'drucker': ('Verbinde deinen Drucker und druck eine Testseite', 'Printer öffnen', lambda: open_printer()),
     'warnton': ('Wähl in den Einstellungen unter Klang einen Warnton', 'Einstellungen öffnen',
                 lambda: settings_panel('sound')),
     'symbole': ('Tausch in „Main Menu“ die Symbole, die du ändern willst', 'Main Menu öffnen',
@@ -463,4 +471,4 @@ TEST_STATUS = {
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'burn': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
     'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
-    'akku': 'offen', 'drucker': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'drucker': 'offen', 'printer': 'offen', 'tiling': 'offen'}
