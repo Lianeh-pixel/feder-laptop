@@ -274,6 +274,43 @@ def chk_app(flatpak=None, rpms=(), cmds=()):
     return c
 
 
+# --- Akku schonen (UPower-Ladegrenze, nur wenn das Gerät sie anbietet)
+
+def battery_path():
+    code, out = run(['upower', '-e'], 10)
+    for line in out.split():
+        if 'battery_BAT' in line:
+            return line
+    return None
+
+
+def bat_prop(name):
+    b = battery_path()
+    if not b:
+        return None
+    code, out = run(['busctl', 'get-property', 'org.freedesktop.UPower', b, 'org.freedesktop.UPower.Device', name], 10)
+    return out.strip() if code == 0 else None
+
+
+def chk_akku():
+    if bat_prop('ChargeThresholdSupported') != 'b true':
+        return 'hide'
+    return 'ok' if bat_prop('ChargeThresholdEnabled') == 'b true' else 'offen'
+
+
+def job_akku():
+    def w():
+        code, out = run(['busctl', 'call', 'org.freedesktop.UPower', battery_path(), 'org.freedesktop.UPower.Device',
+                         'EnableChargeThreshold', 'b', 'true'], 120)
+        return code == 0, out[-300:]
+    return [Job('user', 'Ladegrenze wird eingeschaltet', w)]
+
+
+def chk_drucker():
+    code, out = run(['lpstat', '-v'], 10)
+    return 'ok' if code == 0 and 'device for' in out else ('ok' if marked('drucker') else 'offen')
+
+
 def claude_job():
     def w():
         f = download('https://github.com/ajithakdev/claude-desktop-rpm/releases/latest/download/claude-desktop-rpm.sh',
@@ -307,6 +344,8 @@ def build_steps():
     add(Step('tastatur', 'System', 'Tastatur beim Start', 'S',
              'Stellt die Tastatur für das Festplatten-Passwort auf Deutsch, vorher kommt eine Sicherheitsfrage.', chk_keymap, assist='tastatur'))
     add(Step('inter', 'System', 'Schrift Inter', 'A', 'Installiert die Schrift Inter, die alle Feder-Apps nutzen, und stellt sie ein.', chk_inter, job_inter))
+    add(Step('drucker', 'System', 'Drucker', 'S', 'Du fügst deinen Drucker hinzu und druckst eine Testseite.', chk_drucker,
+             assist='manuell'))
     # nur Laptop
     if is_laptop():
         add(Step('energie', 'System', 'Energiesparen', 'A',
@@ -317,6 +356,8 @@ def build_steps():
                  lambda: [Job('root', 'Zuklappen wird eingestellt', ['lid-docked'])], sub='Laptop'))
         add(Step('wecken', 'System', 'Wecken am Dock', 'S',
                  'Weckt den zugeklappten Laptop, sobald du ihn am Dock ansteckst, und testet das mit dir.', chk_wake, assist='wecken', sub='Laptop'))
+        add(Step('akku', 'System', 'Akku schonen', 'A',
+                 'Lädt den Akku nicht ganz voll, damit er länger hält. Nur, wenn dein Laptop das anbietet.', chk_akku, job_akku, sub='Laptop'))
     # Anmeldung
     add(Step('finger', 'Anmeldung', 'Fingerabdruck', 'S', 'Nimmt deinen Fingerabdruck auf, nur wenn ein Leser da ist.', chk_finger, assist='finger'))
     add(Step('gesicht', 'Anmeldung', 'Gesicht', 'S',
@@ -350,6 +391,8 @@ def build_steps():
              'Öffnet und schließt deinen verschlüsselten Ordner. Wartet, bis du unter Cloud einen Ordner verschlüsselt hast.',
              chk_tresor_app, lambda: feder_term_job('Tresor', r'^tresor-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-tresor']))
+    add(Step('sushi', A, 'Schnellvorschau', 'L', 'Datei in Files markieren und Leertaste drücken, dann siehst du sie sofort.',
+             chk_app(None, ('sushi',)), lambda: [Job('root', 'Schnellvorschau wird installiert', ['dnf-install', 'sushi'])]))
     add(Step('mission', A, 'Mission Center', 'L', 'Task-Manager für Prozesse und Auslastung.', chk_app('io.missioncenter.MissionCenter'),
              lambda: flatpak_job('io.missioncenter.MissionCenter', 'Mission Center'), open_cmd=open_flatpak('io.missioncenter.MissionCenter')))
     add(Step('proton', A, 'Proton Mail', 'L', 'E-Mail-App von Proton.', chk_app('me.proton.Mail', ('proton-mail',)),
@@ -378,6 +421,8 @@ def build_steps():
                  'Animationen beim Öffnen und Schließen, nur wenn es zu deiner GNOME-Version passt.'))
     add(ext_step('quick', 'Quick Settings Tweaks', 'quick-settings-tweaks@qwreey',
                  'Mehr Ordnung im Schnellmenü oben rechts, nur wenn es passt.'))
+    add(ext_step('tiling', 'Tiling Shell', 'tilingshell@ferrarodomenico.com',
+                 'Fenster rasten in festen Bereichen ein, zum Beispiel drei Spalten, nur wenn es passt.'))
     add(Step('uhr', 'Aussehen', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock))
     add(manual_step('terminal', 'Terminal-Farben', 'Du wählst eine Farbpalette für das Terminal aus.'))
     add(manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar))
@@ -398,6 +443,8 @@ MANUAL = {
                  lambda: start([find_terminal() or 'ptyxis'])),
     'profilbild': ('Wähl in den Einstellungen ein Bild für dein Konto', 'Einstellungen öffnen',
                    lambda: settings_panel('system users', 'users')),
+    'drucker': ('Füg deinen Drucker hinzu und druck eine Testseite', 'Einstellungen öffnen',
+                lambda: settings_panel('printers')),
     'warnton': ('Wähl in den Einstellungen unter Klang einen Warnton', 'Einstellungen öffnen',
                 lambda: settings_panel('sound')),
     'symbole': ('Tausch in „Main Menu“ die Symbole, die du ändern willst', 'Main Menu öffnen',
@@ -417,4 +464,5 @@ TEST_STATUS = {
     'tresor': 'wartet', 'mission': 'offen', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'burn': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
-    'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen'}
+    'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
+    'akku': 'offen', 'drucker': 'offen', 'sushi': 'offen', 'tiling': 'offen'}

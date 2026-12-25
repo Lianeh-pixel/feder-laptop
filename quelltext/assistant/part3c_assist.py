@@ -368,6 +368,8 @@ WantedBy=default.target
     def test_jump(self, what):
         if what.startswith('run:'):
             self.run_steps([self.step(what[4:])])
+        elif what.startswith('assist:'):
+            self.start_assist(self.step(what[7:]))
         elif what.startswith('steps:'):
             self.show_steps(what.split(':', 1)[1])
         elif what != 'home':
