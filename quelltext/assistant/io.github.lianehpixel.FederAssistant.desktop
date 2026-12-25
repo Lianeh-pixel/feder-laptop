@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Assistant
+Comment=Rechner einrichten, per Knopfdruck oder Schritt für Schritt
+Exec=@BIN@
+Icon=io.github.lianehpixel.FederAssistant
+Categories=System;Settings;
+Keywords=Einrichten;Setup;Installieren;Mauszeiger;Cloud;
+StartupNotify=true

@@ -1,0 +1,420 @@
+
+
+# ---------------------------------------------------------------- Schritte
+
+class Job:
+    """Eine Arbeit beim Ausführen. kind: root (Helfer mit Passwort), user (Python-Funktion), term (Terminal)."""
+    def __init__(self, kind, label, payload):
+        self.kind, self.label, self.payload = kind, label, payload
+
+
+class Step:
+    def __init__(self, sid, cat, name, kind, explain, check, jobs=None, assist=None, open_cmd=None,
+                 sub=None, optional=False, need=()):
+        self.id, self.cat, self.name, self.kind, self.explain = sid, cat, name, kind, explain
+        self._check, self._jobs, self.assist, self.open_cmd = check, jobs, assist, open_cmd
+        self.sub, self.optional, self.need = sub, optional, need
+        self.status = 'offen'
+        self.note = ''
+
+    def check(self):
+        if TEST and self.id in TEST_STATUS:
+            self.status = TEST_STATUS[self.id]
+            return self.status
+        try:
+            s = self._check()
+        except Exception as e:  # eine kaputte Prüfung soll die App nicht aufhalten
+            log(f'Prüfung {self.id}: {e}')
+            s = 'offen'
+        if s == 'offen' and self.optional:
+            s = 'opt'
+        self.status = s
+        return s
+
+    def jobs(self):
+        return self._jobs() if self._jobs else []
+
+    @property
+    def runnable(self):
+        """Läuft mit „Ausführen“ ohne weitere Fragen."""
+        return self.kind in 'AL' and self._jobs is not None and self.status in ('offen', 'opt')
+
+
+def flatpak_job(app_id, name):
+    def work():
+        code, out = run(['flatpak', 'install', '-y', '--noninteractive', 'flathub', app_id], 1800)
+        global _flatpaks
+        _flatpaks = None
+        return code == 0, out[-300:]
+    return [Job('user', f'{name} wird installiert', work)]
+
+
+def feder_term_job(name, pattern, where='dist', repo=APPS_REPO):
+    """Eigene App mit Installer: herunterladen, dann im Terminal ausführen (der Installer fragt selbst nach sudo)."""
+    holder = {}
+
+    def fetch():
+        n = newest(repo, where, pattern)
+        if not n:
+            return False, f'{name}: keine Datei auf GitHub gefunden'
+        holder['file'] = download(n[2], n[1])
+        return True, ''
+    return [Job('user', f'{name} wird geladen', fetch),
+            Job('term', f'{name} wird installiert', lambda: f'bash "{holder["file"]}"' if 'file' in holder else None)]
+
+
+def feder_rpm_job(name, pattern, where, repo):
+    holder = {}
+
+    def fetch():
+        n = newest(repo, where, pattern)
+        if not n:
+            return False, f'{name}: keine Datei auf GitHub gefunden'
+        holder['file'] = download(n[2], n[1])
+        return True, ''
+    return [Job('user', f'{name} wird geladen', fetch),
+            Job('root', f'{name} wird installiert', lambda: ['install-rpm', holder['file']] if 'file' in holder else None)]
+
+
+def ext_step(sid, name, uuid, explain):
+    def check():
+        if ext_enabled(uuid):
+            return 'ok'
+        if marked('ext-passt-nicht:' + uuid):
+            return 'passt-nicht'
+        return 'offen'
+
+    def jobs():
+        def work():
+            if not ext_available(uuid):
+                mark('ext-passt-nicht:' + uuid)
+                return False, f'{name} passt nicht zu deiner GNOME-Version'
+            ok, msg = ext_install(uuid)
+            return ok, msg
+        return [Job('user', f'{name} wird installiert', work)]
+    return Step(sid, 'Aussehen', name, 'A', explain, check, jobs)
+
+
+def manual_step(sid, name, explain, check=None, assist='manuell'):
+    return Step(sid, 'Aussehen', name, 'S', explain, check or (lambda: 'ok' if marked(sid) else 'offen'), assist=assist)
+
+
+# --- einzelne Prüfungen
+
+def chk_updates():
+    t = STATE.get('updates_um', 0)
+    return 'ok' if time.time() - t < 3 * 86400 else 'offen'
+
+
+def job_updates():
+    def flat():
+        code, out = run(['flatpak', 'update', '-y', '--noninteractive'], 3600)
+        STATE['updates_um'] = time.time()
+        save_state(STATE)
+        return code == 0, out[-300:]
+    return [Job('root', 'System wird aktualisiert', ['dnf-upgrade']), Job('user', 'Flatpak-Apps werden aktualisiert', flat)]
+
+
+def chk_flathub():
+    code, out = run(['flatpak', 'remotes', '--columns=name,options'], 20)
+    for line in out.splitlines():
+        parts = line.split()
+        if parts and parts[0] == 'flathub' and 'disabled' not in line:
+            return 'ok'
+    return 'offen'
+
+
+def chk_keymap():
+    km = read('/etc/vconsole.conf')
+    if re.search(r'^KEYMAP="?de', km, re.M):
+        return 'ok'
+    if STATE.get('wahl', {}).get('tastatur') == 'englisch':
+        return 'ok'
+    return 'offen'
+
+
+def chk_inter():
+    if not rpm_ok('rsms-inter-fonts', 'rsms-inter-vf-fonts'):
+        return 'offen'
+    return 'ok' if (gget('org.gnome.desktop.interface', 'font-name') or '').startswith('Inter') else 'offen'
+
+
+def job_inter():
+    def fonts():
+        gset('org.gnome.desktop.interface', 'font-name', "'Inter 11'")
+        gset('org.gnome.desktop.interface', 'document-font-name', "'Inter 11'")
+        return True, ''
+    return [Job('root', 'Schrift Inter wird installiert', ['dnf-install', 'rsms-inter-fonts']),
+            Job('user', 'Schrift wird eingestellt', fonts)]
+
+
+POWER = 'org.gnome.settings-daemon.plugins.power'
+
+
+def chk_power():
+    ok = (gget(POWER, 'sleep-inactive-battery-type') == 'suspend' and
+          (gget(POWER, 'sleep-inactive-battery-timeout') or '').endswith('1200') and
+          gget(POWER, 'power-button-action') == 'suspend')
+    return 'ok' if ok else 'offen'
+
+
+def job_power():
+    def w():
+        gset(POWER, 'sleep-inactive-battery-type', "'suspend'")
+        gset(POWER, 'sleep-inactive-battery-timeout', '1200')
+        gset(POWER, 'sleep-inactive-ac-type', "'nothing'")
+        gset(POWER, 'power-button-action', "'suspend'")
+        return True, ''
+    return [Job('user', 'Energiesparen wird eingestellt', w)]
+
+
+def chk_lid():
+    code, out = run(['busctl', 'get-property', 'org.freedesktop.login1', '/org/freedesktop/login1',
+                     'org.freedesktop.login1.Manager', 'HandleLidSwitchDocked'], 10)
+    return 'ok' if '"ignore"' in out else 'offen'
+
+
+def chk_wake():
+    hubs = [d for d in glob.glob('/sys/bus/pci/devices/*') if read(d + '/class') == '0x0c0330']
+    enabled = hubs and all(read(d + '/power/wakeup') == 'enabled' for d in hubs if os.path.exists(d + '/power/wakeup'))
+    if not enabled:
+        return 'offen'
+    return 'ok' if marked('wecken-getestet') else 'testen'
+
+
+def chk_finger():
+    code, out = run(['fprintd-list', USER], 15)
+    if code != 0 and ('No devices' in out or 'Keine Geräte' in out or code == 127):
+        return 'hide'
+    if 'No devices' in out:
+        return 'hide'
+    return 'ok' if re.search(r'-\s*#\d|finger', out.split('Fingerprints for user')[-1] if 'Fingerprints' in out else '') else 'offen'
+
+
+def chk_face():
+    if not rpm_ok('howdy'):
+        return 'offen'
+    for d in ('/etc/howdy/models', '/usr/lib64/security/howdy/models', '/usr/lib/security/howdy/models', '/var/lib/howdy/models'):
+        if os.path.exists(os.path.join(d, USER + '.dat')):
+            return 'ok'
+    return 'offen'
+
+
+def chk_bitwarden():
+    if not (flatpak_ok('com.bitwarden.desktop') or rpm_ok('bitwarden')):
+        return 'offen'
+    if not os.path.exists('/usr/share/polkit-1/actions/com.bitwarden.Bitwarden.policy'):
+        return 'offen'
+    return 'ok' if marked('bitwarden-biometrie') or STATE.get('bitwarden_alt') else 'offen'
+
+
+def chk_cloud():
+    for remote, path, unit, sub in cloud_dirs():
+        if os.path.ismount(path):
+            return 'ok'
+    return 'offen'
+
+
+def chk_encrypt():
+    return 'ok' if any(v.get('type') == 'crypt' for v in rclone_remotes().values()) else 'offen'
+
+
+def chk_tresor_app():
+    if has('feder-tresor') or os.path.exists(os.path.join(HOME, '.local/bin/feder-tresor')):
+        return 'ok'
+    return 'offen' if 'tresor' in rclone_remotes() else 'wartet'
+
+
+def chk_cursor():
+    return 'ok' if gget('org.gnome.desktop.interface', 'cursor-theme') not in (None, 'Adwaita', 'default') else 'offen'
+
+
+def chk_accent():
+    return 'ok' if marked('hintergrund') or gget('org.gnome.desktop.interface', 'accent-color') not in (None, 'blue') else 'offen'
+
+
+def chk_papirus():
+    return 'ok' if (gget('org.gnome.desktop.interface', 'icon-theme') or '').startswith('Papirus') else 'offen'
+
+
+def job_papirus():
+    return [Job('root', 'Symbole werden installiert', ['dnf-install', 'papirus-icon-theme']),
+            Job('user', 'Symbole werden eingestellt', lambda: (gset('org.gnome.desktop.interface', 'icon-theme', "'Papirus'"), '')) ]
+
+
+def chk_clock():
+    return 'ok' if gget('org.gnome.desktop.interface', 'clock-show-weekday') == 'true' else 'offen'
+
+
+def job_clock():
+    def w():
+        gset('org.gnome.desktop.interface', 'clock-show-weekday', 'true')
+        gset('org.gnome.desktop.interface', 'clock-show-seconds', 'true')
+        return True, ''
+    return [Job('user', 'Uhr wird eingestellt', w)]
+
+
+def chk_avatar():
+    return 'ok' if os.path.exists(f'/var/lib/AccountsService/icons/{USER}') or marked('profilbild') else 'offen'
+
+
+def chk_cmd(*cmds):
+    return lambda: 'ok' if any(has(c) or os.path.exists(os.path.join(HOME, '.local/bin', c)) for c in cmds) else 'offen'
+
+
+def chk_app(flatpak=None, rpms=(), cmds=()):
+    def c():
+        if flatpak and flatpak_ok(flatpak):
+            return 'ok'
+        if rpms and rpm_ok(*rpms):
+            return 'ok'
+        if any(has(x) or os.path.exists(os.path.join(HOME, '.local/bin', x)) for x in cmds):
+            return 'ok'
+        return 'offen'
+    return c
+
+
+def claude_job():
+    def w():
+        f = download('https://github.com/ajithakdev/claude-desktop-rpm/releases/latest/download/claude-desktop-rpm.sh',
+                     'claude-desktop-rpm.sh')
+        os.chmod(f, 0o755)
+        code, out = run([f, 'install'], 1800)
+        return code == 0, out[-300:]
+    return [Job('root', 'Werkzeuge für Claude werden installiert', ['dnf-install', 'curl', 'gnupg2', 'binutils', 'tar']),
+            Job('user', 'Claude wird installiert', w)]
+
+
+def files_job():
+    # Files wird lokal aus dem Fedora-Dateimanager gebaut, das dauert einige Minuten im Terminal
+    local = os.path.join(HOME, 'Feder-Files', 'feder-files-installieren.sh')
+    if os.path.exists(local):
+        return [Job('term', 'Files wird gebaut', lambda: f'bash "{local}"')]
+    return feder_term_job('Files', r'^files-([0-9.]+)-installieren\.sh$')
+
+
+def open_flatpak(app_id):
+    return ['flatpak', 'run', app_id]
+
+
+def build_steps():
+    S = []
+    add = S.append
+    # System
+    add(Step('updates', 'System', 'Updates', 'A', 'Installiert alle Updates für Fedora und die Flatpak-Apps.', chk_updates, job_updates))
+    add(Step('flathub', 'System', 'Flathub', 'A', 'Schaltet Flathub ein, die Quelle, aus der viele Apps kommen.', chk_flathub,
+             lambda: [Job('root', 'Flathub wird eingeschaltet', ['flathub'])]))
+    add(Step('tastatur', 'System', 'Tastatur beim Start', 'S',
+             'Stellt die Tastatur für das Festplatten-Passwort auf Deutsch, vorher kommt eine Sicherheitsfrage.', chk_keymap, assist='tastatur'))
+    add(Step('inter', 'System', 'Schrift Inter', 'A', 'Installiert die Schrift Inter, die alle Feder-Apps nutzen, und stellt sie ein.', chk_inter, job_inter))
+    # nur Laptop
+    if is_laptop():
+        add(Step('energie', 'System', 'Energiesparen', 'A',
+                 'Im Akkubetrieb nach 20 Minuten Bereitschaft, am Strom nie, und der Einschaltknopf schickt in Bereitschaft.',
+                 chk_power, job_power, sub='Laptop'))
+        add(Step('zuklappen', 'System', 'Zuklappen am Monitor', 'A',
+                 'Am Monitor passiert beim Zuklappen nichts, unterwegs geht der Laptop in Bereitschaft.', chk_lid,
+                 lambda: [Job('root', 'Zuklappen wird eingestellt', ['lid-docked'])], sub='Laptop'))
+        add(Step('wecken', 'System', 'Wecken am Dock', 'S',
+                 'Weckt den zugeklappten Laptop, sobald du ihn am Dock ansteckst, und testet das mit dir.', chk_wake, assist='wecken', sub='Laptop'))
+    # Anmeldung
+    add(Step('finger', 'Anmeldung', 'Fingerabdruck', 'S', 'Nimmt deinen Fingerabdruck auf, nur wenn ein Leser da ist.', chk_finger, assist='finger'))
+    add(Step('gesicht', 'Anmeldung', 'Gesicht', 'S',
+             'Öffnet die Einrichtung in Feder FaceID und installiert die App vorher, falls sie fehlt.', chk_face, assist='gesicht'))
+    # Anwendungen
+    A = 'Anwendungen'
+    add(Step('bitwarden', A, 'Bitwarden', 'S',
+             'Installiert Bitwarden und hilft dir, das Entsperren mit Gesicht und Finger einzuschalten.', chk_bitwarden,
+             assist='bitwarden', open_cmd=open_flatpak('com.bitwarden.desktop')))
+    add(Step('brave', A, 'Brave', 'L', 'Browser, auch für die Streaming-Apps.', chk_app('com.brave.Browser', ('brave-browser',)),
+             lambda: [Job('root', 'Brave wird installiert', ['brave'])], open_cmd=['brave-browser']))
+    add(Step('claude', A, 'Claude', 'L', 'Desktop-App von Claude, installiert mit dem Skript claude-desktop-rpm.',
+             chk_app(None, ('claude-desktop',), ('claude-desktop', 'claude-desktop-rpm')), claude_job, open_cmd=['claude-desktop']))
+    add(Step('discord', A, 'Discord', 'L', 'Chat und Sprache.', chk_app('com.discordapp.Discord', ('discord',)),
+             lambda: flatpak_job('com.discordapp.Discord', 'Discord'), open_cmd=open_flatpak('com.discordapp.Discord')))
+    add(Step('control', A, 'Feder Control', 'L',
+             'Updates, Geräte, Rollback und dein Bitwarden-Server. Den Server richtest du später direkt in Control ein.',
+             chk_cmd('feder-control'), lambda: feder_term_job('Control', r'^control-([0-9.]+)-installieren\.sh$'),
+             open_cmd=['feder-control']))
+    add(Step('faceid', A, 'Feder FaceID', 'L', 'Gesichtserkennung einrichten und testen.', chk_cmd('faceid'),
+             lambda: feder_term_job('FaceID', r'^faceid-([0-9.]+)-installieren\.sh$'), open_cmd=['faceid']))
+    add(Step('files', A, 'Feder Files', 'L', 'Dateien mit deinen Ordnerbildern in der Leiste.', chk_app(None, ('feder-files',)),
+             files_job, open_cmd=['feder-files']))
+    add(Step('notes', A, 'Feder Notes', 'L', 'Aufgaben und Notizen, abgeglichen mit dem Handy.', chk_app(None, ('feder-note', 'feder-pad')),
+             lambda: feder_rpm_job('Notes', r'^feder-note-([0-9.]+)-\d+\.fc\d+\.noarch\.rpm$', 'dist', APPS_REPO),
+             open_cmd=['feder-note']))
+    add(Step('office', A, 'Feder Office', 'L', 'Texte, Tabellen und Präsentationen.', chk_app(None, ('feder-office',)),
+             lambda: feder_rpm_job('Office', r'feder-office-([0-9.]+)-linux-x86_64\.rpm$', 'releases', OFFICE_REPO),
+             open_cmd=['feder-office']))
+    add(Step('tresor', A, 'Feder Tresor', 'L',
+             'Öffnet und schließt deinen verschlüsselten Ordner. Wartet, bis du unter Cloud einen Ordner verschlüsselt hast.',
+             chk_tresor_app, lambda: feder_term_job('Tresor', r'^tresor-([0-9.]+)-installieren\.sh$'),
+             open_cmd=['feder-tresor']))
+    add(Step('mission', A, 'Mission Center', 'L', 'Task-Manager für Prozesse und Auslastung.', chk_app('io.missioncenter.MissionCenter'),
+             lambda: flatpak_job('io.missioncenter.MissionCenter', 'Mission Center'), open_cmd=open_flatpak('io.missioncenter.MissionCenter')))
+    add(Step('proton', A, 'Proton Mail', 'L', 'E-Mail-App von Proton.', chk_app('me.proton.Mail', ('proton-mail',)),
+             lambda: flatpak_job('me.proton.Mail', 'Proton Mail'), open_cmd=open_flatpak('me.proton.Mail')))
+    add(Step('steam', A, 'Steam', 'L', 'Spiele.', chk_app('com.valvesoftware.Steam', ('steam',)),
+             lambda: flatpak_job('com.valvesoftware.Steam', 'Steam'), open_cmd=open_flatpak('com.valvesoftware.Steam')))
+    add(Step('chiaki', A, 'chiaki-ng', 'L', 'PS5 Remote Play: deine PS5 übers Netzwerk am Rechner spielen, nur wenn du es brauchst.',
+             chk_app('io.github.streetpea.Chiaki4deck'), lambda: flatpak_job('io.github.streetpea.Chiaki4deck', 'chiaki-ng'),
+             open_cmd=open_flatpak('io.github.streetpea.Chiaki4deck'), optional=True))
+    # Cloud
+    add(Step('cloud', 'Cloud', 'Cloud einbinden', 'S', 'Verbindet einen Cloud-Speicher wie HiDrive und zeigt ihn als Ordner in Files.',
+             chk_cloud, assist='cloud'))
+    add(Step('verschluesseln', 'Cloud', 'Ordner verschlüsseln', 'S',
+             'Legt in deiner Cloud einen verschlüsselten Ordner „Tresor“ an. Die zwei Passwörter bewahrst du in Bitwarden auf.',
+             chk_encrypt, assist='verschluesseln'))
+    # Aussehen
+    add(manual_step('hintergrund', 'Hintergrund und Akzentfarbe', 'Du suchst ein Hintergrundbild und eine Akzentfarbe aus.', chk_accent))
+    add(Step('mauszeiger', 'Aussehen', 'Mauszeiger', 'S', 'Du wählst einen deiner Mauszeiger oder suchst einen neuen, und er wird eingebunden.',
+             chk_cursor, assist='mauszeiger'))
+    add(Step('papirus', 'Aussehen', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus))
+    add(ext_step('dock', 'Dash to Dock', 'dash-to-dock@micxgx.gmail.com', 'Zeigt die Apps dauerhaft in einem Dock.'))
+    add(ext_step('ecken', 'Runde Fensterecken', 'rounded-window-corners@fxgn', 'Gibt allen Fenstern runde Ecken.'))
+    add(ext_step('perfection', 'Just Perfection', 'just-perfection-desktop@just-perfection',
+                 'Blendet Teile der Oberfläche aus, die du nicht brauchst.'))
+    add(ext_step('burn', 'Burn My Windows', 'burn-my-windows@schneegans.github.com',
+                 'Animationen beim Öffnen und Schließen, nur wenn es zu deiner GNOME-Version passt.'))
+    add(ext_step('quick', 'Quick Settings Tweaks', 'quick-settings-tweaks@qwreey',
+                 'Mehr Ordnung im Schnellmenü oben rechts, nur wenn es passt.'))
+    add(Step('uhr', 'Aussehen', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock))
+    add(manual_step('terminal', 'Terminal-Farben', 'Du wählst eine Farbpalette für das Terminal aus.'))
+    add(manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar))
+    add(manual_step('warnton', 'Warnton', 'Du wählst einen neuen Warnton.'))
+    add(manual_step('symbole', 'Einzelne App-Symbole', 'Du tauschst die Symbole einzelner Apps mit dem Menü-Editor „Main Menu“.'))
+    add(manual_step('anmeldebild', 'Anmeldebildschirm',
+                    'Eigenes Bild am Anmeldebildschirm mit „Login Manager Settings“, vorsichtig, weil dort auch FaceID läuft.'))
+    return S
+
+
+CATS = ['System', 'Anmeldung', 'Anwendungen', 'Cloud', 'Aussehen']
+
+# Anleitungen für die Schritte, die du selbst machst (Einstellungen öffnen, dann „Erledigt“)
+MANUAL = {
+    'hintergrund': ('Such dir ein Bild und eine Akzentfarbe aus', 'Einstellungen öffnen',
+                    lambda: settings_panel('background', 'appearance')),
+    'terminal': ('Wähl im Terminal unter Einstellungen eine Farbpalette', 'Terminal öffnen',
+                 lambda: start([find_terminal() or 'ptyxis'])),
+    'profilbild': ('Wähl in den Einstellungen ein Bild für dein Konto', 'Einstellungen öffnen',
+                   lambda: settings_panel('system users', 'users')),
+    'warnton': ('Wähl in den Einstellungen unter Klang einen Warnton', 'Einstellungen öffnen',
+                lambda: settings_panel('sound')),
+    'symbole': ('Tausch in „Main Menu“ die Symbole, die du ändern willst', 'Main Menu öffnen',
+                'page.codeberg.libre_menu_editor.LibreMenuEditor'),
+    'anmeldebild': ('Wähl in „Login Manager Settings“ ein Bild für die Anmeldung', 'Öffnen',
+                    'io.github.realmazharhussain.GdmSettings'),
+}
+
+# Mauszeiger, die Assistant anbietet: angezeigter Name, Themenordner, Installer in dist/
+CURSORS = [('Punkt', 'Punkt'), ('Tropfen', 'Tropfen'), ('Zeiger', 'Zeiger'), ('Pfeil', 'Pfeil')]
+
+# feste Werte nur für Bildschirmfotos (FEDER_ASSISTANT_TEST=1)
+TEST_STATUS = {
+    'updates': 'offen', 'flathub': 'ok', 'tastatur': 'offen', 'inter': 'offen', 'energie': 'ok', 'zuklappen': 'offen',
+    'wecken': 'testen', 'finger': 'ok', 'gesicht': 'ok', 'bitwarden': 'ok', 'brave': 'ok', 'claude': 'ok',
+    'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',
+    'tresor': 'wartet', 'mission': 'offen', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
+    'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
+    'perfection': 'offen', 'burn': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
+    'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen'}

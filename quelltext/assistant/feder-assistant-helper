@@ -1,0 +1,86 @@
+#!/bin/bash
+# Feder Assistant: Einrichtungsschritte, die Administratorrechte brauchen. Wird über pkexec aufgerufen.
+# Mehrere Aufgaben in einem Aufruf, getrennt durch „+“:  helper flathub + dnf-install steam-devices + keymap-de
+set -u
+export LANG=de_DE.UTF-8
+rc=0
+step() {
+  case "$1" in
+    dnf-upgrade)
+      dnf -y upgrade --refresh ;;
+    dnf-install)
+      shift
+      for p in "$@"; do case "$p" in *[!A-Za-z0-9._+-]*|'') echo "Ungültiger Paketname: $p"; return 2 ;; esac; done
+      dnf -y install "$@" ;;
+    install-rpm)
+      f="${2:-}"
+      case "$f" in *..*) echo "Unerlaubter Pfad"; return 2 ;; /home/*/.cache/feder-assistant/*.rpm) ;; *) echo "Unerlaubter Pfad"; return 2 ;; esac
+      [ -f "$f" ] || { echo "Datei fehlt: $f"; return 2; }
+      dnf -y install "$f" ;;
+    flathub)
+      flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo &&
+      flatpak remote-modify --system --enable --no-filter flathub ;;
+    keymap-de)
+      # Tastatur für Festplatten-Passwort (Startbildschirm) und Anmeldung auf Deutsch
+      localectl set-keymap de-nodeadkeys || return 1
+      localectl set-x11-keymap de "" nodeadkeys || true
+      echo "Startdateien werden neu gebaut, das dauert etwa eine Minute"
+      dracut -f --regenerate-all ;;
+    lid-docked)
+      mkdir -p /etc/systemd/logind.conf.d
+      printf '[Login]\n# Feder Assistant: am Monitor bewirkt Zuklappen nichts\nHandleLidSwitchDocked=ignore\n' > /etc/systemd/logind.conf.d/50-feder-dock.conf
+      systemctl kill -s HUP systemd-logind 2>/dev/null || true ;;
+    usb-wakeup)
+      # USB-Controller dürfen wecken: Anstecken am Dock weckt den zugeklappten Laptop
+      printf '%s\n' '# Feder Assistant: Wecken durch USB-C-Dock' \
+        'ACTION=="add", SUBSYSTEM=="pci", ATTR{class}=="0x0c0330", ATTR{power/wakeup}="enabled"' \
+        'ACTION=="add", SUBSYSTEM=="usb", DEVTYPE=="usb_device", ATTR{bDeviceClass}=="09", ATTR{power/wakeup}="enabled"' \
+        > /etc/udev/rules.d/71-feder-dock-wecken.rules
+      for d in /sys/bus/pci/devices/*; do
+        [ "$(cat "$d/class" 2>/dev/null)" = 0x0c0330 ] && [ -w "$d/power/wakeup" ] && echo enabled > "$d/power/wakeup"
+      done
+      for d in /sys/bus/usb/devices/usb*; do [ -w "$d/power/wakeup" ] && echo enabled > "$d/power/wakeup"; done
+      udevadm control --reload-rules ;;
+    fingerprint-auth)
+      command -v authselect >/dev/null || return 0
+      authselect enable-feature with-fingerprint && authselect apply-changes ;;
+    bitwarden-polkit)
+      cat > /usr/share/polkit-1/actions/com.bitwarden.Bitwarden.policy <<'POL'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+    <action id="com.bitwarden.Bitwarden.unlock">
+      <description>Unlock Bitwarden</description>
+      <message>Authenticate to unlock Bitwarden</message>
+      <defaults>
+        <allow_any>no</allow_any>
+        <allow_inactive>no</allow_inactive>
+        <allow_active>auth_self</allow_active>
+      </defaults>
+    </action>
+</policyconfig>
+POL
+      chmod 644 /usr/share/polkit-1/actions/com.bitwarden.Bitwarden.policy ;;
+    brave)
+      rpm -q dnf-plugins-core >/dev/null 2>&1 || dnf -y install dnf-plugins-core
+      [ -f /etc/yum.repos.d/brave-browser.repo ] || dnf config-manager addrepo --from-repofile=https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo || return 1
+      dnf -y install brave-browser ;;
+    *)
+      echo "Unbekannte Aufgabe: $1"; return 2 ;;
+  esac
+}
+args=()
+for a in "$@" "+"; do
+  if [ "$a" = "+" ]; then
+    if [ ${#args[@]} -gt 0 ]; then
+      echo "@@ ${args[0]}"
+      step "${args[@]}"; r=$?
+      if [ $r -ne 0 ]; then echo "@@fehler ${args[0]} $r"; rc=$r; else echo "@@ok ${args[0]}"; fi
+    fi
+    args=()
+  else
+    args+=("$a")
+  fi
+done
+exit $rc

@@ -1,0 +1,394 @@
+#!/usr/bin/python3
+# Assistant (Feder Assistant): richtet den Rechner ein, per Knopfdruck oder Schritt für Schritt.
+# Fedora Workstation mit GNOME. Prüft selbst, was schon erledigt ist. Speichert keine Passwörter.
+import warnings
+warnings.filterwarnings('ignore', category=DeprecationWarning)
+import gi, os, re, sys, json, glob, shutil, threading, subprocess, urllib.request, urllib.parse, time, tarfile, tempfile
+gi.require_version('Gtk', '4.0')
+gi.require_version('Adw', '1')
+gi.require_version('GdkPixbuf', '2.0')
+from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
+
+APP_ID = 'io.github.lianehpixel.FederAssistant'
+VERSION = '1.0.0'
+HELPER = '/usr/libexec/feder-assistant-helper'
+HOME = os.path.expanduser('~')
+USER = os.environ.get('USER') or os.path.basename(HOME)
+STATE_DIR = os.path.join(HOME, '.local', 'state', 'feder-assistant')
+STATE_FILE = os.path.join(STATE_DIR, 'stand.json')
+LOG_FILE = os.path.join(STATE_DIR, 'protokoll.txt')
+CACHE = os.path.join(HOME, '.cache', 'feder-assistant')
+APPS_REPO = 'Lianeh-pixel/feder-laptop'      # eigene Apps im Ordner dist/
+OFFICE_REPO = 'Lianeh-pixel/feder'           # Office als Release
+PROFILE_NAME = 'Assistant-Profil.json'
+TEST = os.environ.get('FEDER_ASSISTANT_TEST')  # nur für Bildschirmfotos: feste Beispielwerte
+
+
+# ---------------------------------------------------------------- Hilfen
+
+def log(text):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    with open(LOG_FILE, 'a') as f:
+        f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + text.rstrip() + '\n')
+
+
+def run(cmd, timeout=120, env=None):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        return p.returncode, (p.stdout or '') + (p.stderr or '')
+    except FileNotFoundError:
+        return 127, f'{cmd[0]} nicht gefunden'
+    except subprocess.TimeoutExpired:
+        return 124, 'Zeitüberschreitung'
+
+
+def run_stream(cmd, on_line, env=None):
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
+    except FileNotFoundError:
+        on_line(f'{cmd[0]} nicht gefunden')
+        return 127
+    for line in p.stdout:
+        on_line(line.rstrip())
+    return p.wait()
+
+
+def read(path, default=''):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def has(cmd):
+    return shutil.which(cmd) is not None
+
+
+def rpm_ok(*names):
+    return any(run(['rpm', '-q', n], 20)[0] == 0 for n in names)
+
+
+_flatpaks = None
+
+
+def flatpak_ok(app_id):
+    global _flatpaks
+    if _flatpaks is None:
+        code, out = run(['flatpak', 'list', '--app', '--columns=application'], 30)
+        _flatpaks = set(out.split()) if code == 0 else set()
+    return app_id in _flatpaks
+
+
+def gget(schema, key):
+    code, out = run(['gsettings', 'get', schema, key], 10)
+    return out.strip().strip("'") if code == 0 else None
+
+
+def gset(schema, key, value):
+    return run(['gsettings', 'set', schema, key, value], 10)[0] == 0
+
+
+def is_laptop():
+    if TEST:
+        return True
+    if glob.glob('/sys/class/power_supply/BAT*'):
+        return True
+    return read('/sys/class/dmi/id/chassis_type') in ('8', '9', '10', '14', '31', '32')
+
+
+def open_url(url):
+    try:
+        Gio.AppInfo.launch_default_for_uri(url, None)
+    except GLib.Error:
+        subprocess.Popen(['xdg-open', url])
+
+
+def start(cmd):
+    try:
+        subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except OSError:
+        return False
+
+
+def settings_panel(*panels):
+    """GNOME-Einstellungen bei einer Seite öffnen (Namen wechseln je nach Version)."""
+    for p in panels:
+        if start(['gnome-control-center'] + p.split()):
+            return
+
+
+def find_terminal():
+    return next((t for t in ('ptyxis', 'kgx', 'gnome-terminal') if has(t)), None)
+
+
+def terminal(inner):
+    """Befehle in einem Terminal-Fenster ausführen (für Installer, die selbst nach dem Passwort fragen)."""
+    t = find_terminal()
+    if not t:
+        return False
+    cmd = {'ptyxis': ['ptyxis', '--new-window', '--', 'bash', '-c', inner],
+           'kgx': ['kgx', '--', 'bash', '-c', inner]}.get(t, ['gnome-terminal', '--', 'bash', '-c', inner])
+    return start(cmd)
+
+
+# ---------------------------------------------------------------- Stand (was erledigt oder übersprungen ist)
+
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = STATE_FILE + '.neu'
+    with open(tmp, 'w') as f:
+        json.dump(st, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, STATE_FILE)
+
+
+STATE = load_state()
+
+
+def mark(key, value=True):
+    STATE.setdefault('erledigt', {})[key] = value
+    save_state(STATE)
+    save_profile()
+
+
+def marked(key):
+    return STATE.get('erledigt', {}).get(key)
+
+
+# ---------------------------------------------------------------- Profil in der Cloud (ohne Passwörter)
+
+def cloud_dirs():
+    """Eingebundene Clouds: Ordner, die ein rclone-Mount-Dienst des Assistant oder von früher bereitstellt."""
+    found = []
+    for unit in sorted(glob.glob(os.path.join(HOME, '.config/systemd/user/*-mount.service'))):
+        txt = read(unit)
+        m = re.search(r'rclone\S*\s+mount\s+(\S+?):(\S*)\s+(\S+)', txt)
+        if not m or m.group(1) == 'tresor':
+            continue
+        path = m.group(3).replace('%h', HOME).replace('${HOME}', HOME).replace('$HOME', HOME)
+        found.append((m.group(1), path, os.path.basename(unit), m.group(2)))
+    return found
+
+
+def profile_path():
+    for remote, path, unit, sub in cloud_dirs():
+        if os.path.ismount(path):
+            return os.path.join(path, 'Assistant', PROFILE_NAME)
+    return None
+
+
+def save_profile():
+    p = profile_path()
+    if not p:
+        return
+    data = {'version': 1, 'gespeichert': time.strftime('%Y-%m-%d %H:%M'),
+            'erledigt': STATE.get('erledigt', {}), 'wahl': STATE.get('wahl', {})}
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w') as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+    except OSError as e:
+        log(f'Profil nicht gespeichert: {e}')
+
+
+def load_profile():
+    """Auf einem neuen Rechner: Wahl aus dem Profil übernehmen (Mauszeiger, Tastatur-Antwort …)."""
+    p = profile_path()
+    if not p or not os.path.exists(p):
+        return False
+    try:
+        with open(p) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return False
+    for k, v in data.get('wahl', {}).items():
+        STATE.setdefault('wahl', {}).setdefault(k, v)
+    save_state(STATE)
+    return True
+
+
+# ---------------------------------------------------------------- Eigene Apps von GitHub
+
+_files = {}
+
+
+def gh_files(repo, where):
+    """(Name, Download-URL) aus dist/ bzw. aus den Releases."""
+    key = (repo, where)
+    if key in _files:
+        return _files[key]
+    files = []
+    try:
+        if where == 'dist':
+            url = f'https://api.github.com/repos/{repo}/contents/dist'
+        else:
+            url = f'https://api.github.com/repos/{repo}/releases?per_page=20'
+        req = urllib.request.Request(url, headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'feder-assistant'})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.load(r)
+        if where == 'dist':
+            files = [(f['name'], f['download_url']) for f in data if f.get('type') == 'file']
+        else:
+            for rel in data:
+                files += [(a['name'], a['browser_download_url']) for a in rel.get('assets', [])]
+    except Exception as e:  # kein Netz, Limit …
+        log(f'GitHub {repo}: {e}')
+    _files[key] = files
+    return files
+
+
+def ver_tuple(v):
+    return tuple(int(x) for x in re.findall(r'\d+', v or '0'))
+
+
+def newest(repo, where, pattern):
+    best = None
+    for name, url in gh_files(repo, where):
+        m = re.search(pattern, name)
+        if m and (best is None or ver_tuple(m.group(1)) > ver_tuple(best[0])):
+            best = (m.group(1), name, url)
+    return best
+
+
+def download(url, name):
+    os.makedirs(CACHE, exist_ok=True)
+    dest = os.path.join(CACHE, name)
+    req = urllib.request.Request(url, headers={'User-Agent': 'feder-assistant'})
+    with urllib.request.urlopen(req, timeout=120) as r, open(dest + '.teil', 'wb') as f:
+        shutil.copyfileobj(r, f)
+    os.replace(dest + '.teil', dest)
+    return dest
+
+
+# ---------------------------------------------------------------- GNOME-Erweiterungen
+
+def shell_version():
+    code, out = run(['gnome-shell', '--version'], 10)
+    m = re.search(r'(\d+)', out)
+    return m.group(1) if m else None
+
+
+def ext_enabled(uuid):
+    if TEST:
+        return False
+    code, out = run(['gnome-extensions', 'info', uuid], 10)
+    return code == 0 and re.search(r'(Zustand|State):\s*(ACTIVE|ENABLED|AKTIV)', out, re.I) is not None
+
+
+def ext_available(uuid):
+    """Gibt es die Erweiterung für diese GNOME-Version?"""
+    v = shell_version()
+    if not v:
+        return True
+    try:
+        url = 'https://extensions.gnome.org/extension-info/?' + urllib.parse.urlencode({'uuid': uuid, 'shell_version': v})
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'feder-assistant'}), timeout=15) as r:
+            return bool(json.load(r).get('download_url'))
+    except Exception:
+        return False
+
+
+def ext_install(uuid):
+    """Über GNOME selbst installieren: GNOME fragt einmal nach, danach läuft sie sofort, ohne Neuanmeldung."""
+    code, out = run(['gdbus', 'call', '--session', '--dest', 'org.gnome.Shell.Extensions',
+                     '--object-path', '/org/gnome/Shell/Extensions',
+                     '--method', 'org.gnome.Shell.Extensions.InstallRemoteExtension', uuid], 300)
+    if 'successful' in out or ext_enabled(uuid):
+        run(['gnome-extensions', 'enable', uuid], 10)
+        return True, ''
+    if 'cancelled' in out:
+        return False, 'abgebrochen'
+    run(['gnome-extensions', 'enable', uuid], 10)
+    return ext_enabled(uuid), out.strip()
+
+
+# ---------------------------------------------------------------- rclone
+
+def rclone_remotes():
+    if not has('rclone'):
+        return {}
+    code, out = run(['rclone', 'config', 'dump'], 20)
+    try:
+        return json.loads(out) if code == 0 else {}
+    except ValueError:
+        return {}
+
+
+# ---------------------------------------------------------------- Mauszeiger (liegen dem Assistant bei)
+
+ZEIGER_DIR = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'zeiger')
+ZEIGER_MERK = os.path.join(HOME, '.config', 'feder-zeiger-vorher')
+
+
+def cursor_installed(theme):
+    return os.path.isdir(os.path.join(HOME, '.local/share/icons', theme, 'cursors'))
+
+
+def cursor_activate(theme, archive=None):
+    """Thema nach ~/.local/share/icons entpacken (falls nötig) und einschalten. Merkt den vorherigen Zeiger."""
+    now = gget('org.gnome.desktop.interface', 'cursor-theme') or 'Adwaita'
+    if now not in [c[1] for c in CURSORS]:
+        os.makedirs(os.path.dirname(ZEIGER_MERK), exist_ok=True)
+        with open(ZEIGER_MERK, 'w') as f:
+            f.write(now + '\n')
+    icons = os.path.join(HOME, '.local/share/icons')
+    os.makedirs(icons, exist_ok=True)
+    archive = archive or os.path.join(ZEIGER_DIR, theme + '.tar.gz')
+    if os.path.exists(archive):
+        shutil.rmtree(os.path.join(icons, theme), ignore_errors=True)
+        with tarfile.open(archive) as t:
+            t.extractall(icons, filter='data')
+    if not cursor_installed(theme):
+        return False
+    gset('org.gnome.desktop.interface', 'cursor-theme', f"'{theme}'")
+    STATE.setdefault('wahl', {})['mauszeiger'] = theme
+    save_state(STATE)
+    save_profile()
+    return True
+
+
+def cursor_from_file(path):
+    """Heruntergeladenes Mauszeiger-Archiv (gnome-look) einbinden. Gibt den Themennamen zurück."""
+    icons = os.path.join(HOME, '.local/share/icons')
+    tmp = tempfile.mkdtemp(prefix='zeiger-', dir=CACHE if os.path.isdir(CACHE) else None)
+    try:
+        if path.endswith('.zip'):
+            import zipfile
+            with zipfile.ZipFile(path) as z:
+                for n in z.namelist():
+                    if n.startswith('/') or '..' in n.split('/'):
+                        raise ValueError('ungültiges Archiv')
+                z.extractall(tmp)
+        else:
+            with tarfile.open(path) as t:
+                t.extractall(tmp, filter='data')
+        themes = [os.path.dirname(c) for c in glob.glob(os.path.join(tmp, '**', 'cursors'), recursive=True)
+                  if os.path.isdir(c)]
+        if not themes:
+            return None
+        os.makedirs(icons, exist_ok=True)
+        name = None
+        for d in themes:
+            n = os.path.basename(d)
+            shutil.rmtree(os.path.join(icons, n), ignore_errors=True)
+            shutil.copytree(d, os.path.join(icons, n), symlinks=True)
+            name = name or n
+        now = gget('org.gnome.desktop.interface', 'cursor-theme') or 'Adwaita'
+        if not os.path.exists(ZEIGER_MERK) and now not in [c[1] for c in CURSORS]:
+            with open(ZEIGER_MERK, 'w') as f:
+                f.write(now + '\n')
+        gset('org.gnome.desktop.interface', 'cursor-theme', f"'{name}'")
+        STATE.setdefault('wahl', {})['mauszeiger'] = name
+        save_state(STATE)
+        return name
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

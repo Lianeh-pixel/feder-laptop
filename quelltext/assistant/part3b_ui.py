@@ -1,0 +1,610 @@
+
+
+# ---------------------------------------------------------------- Assistant-Oberfläche
+
+GLYPHS.update({
+    'system': '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M8.5 19.5h7M12 16v3.5"/>',
+    'apps': '<rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/>'
+            '<rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/>',
+    'brush': '<path d="M14 4l6 6-8 8-6-6z"/><path d="M6 12c-2 1-2 4-3 7 3-1 6-1 7-3"/>',
+    'face': '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>'
+            '<path d="M9 9.5v1M15 9.5v1M12 10v3h-1M9.5 15.5c1.5 1.2 3.5 1.2 5 0"/>',
+    'lock': '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2.5"/>',
+    'keyboard': '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7.5 14h9"/>',
+    'plug': '<path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5V21"/>',
+    'search': '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+    'pointer': '<path d="M6 3.5v15l4-3.8 2.6 5.6 2.3-1-2.6-5.6h5.6z"/>',
+    'star': '<path d="M12 4l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4-3.9-3.8 5.4-.8z"/>',
+    'feather': '<path d="M20 4C12 4 6 9 6 17v3"/><path d="M6 17c6 0 11-3 12-9"/><path d="M10 13h5"/>',
+})
+CAT_ICON = {'System': ('system', PETROL), 'Anmeldung': ('finger', GREEN), 'Anwendungen': ('apps', OCHER),
+            'Cloud': ('cloud', PETROL), 'Aussehen': ('brush', GREEN)}
+
+CSS = CSS + b'''
+.tabs { background-color: rgba(255,255,255,.55); border-radius: 999px; padding: 5px; }
+button.tab { background: none; box-shadow: none; border-radius: 999px; min-height: 38px; padding: 0 18px;
+  font-size: 15px; font-weight: 500; color: #46575A; }
+button.tab:hover { background-color: rgba(255,255,255,.5); }
+button.tab:checked { background-color: #FFFFFF; color: #1F2B2D; font-weight: 600; box-shadow: 0 2px 8px rgba(31,43,45,.08); }
+.count { font-size: 12px; font-weight: 600; color: #17777C; background-color: rgba(23,119,124,.12); border-radius: 10px; padding: 1px 7px; }
+.srow { min-height: 46px; border-radius: 14px; padding: 0 14px; }
+.srow:hover { background-color: rgba(255,255,255,.75); }
+.shd { font-size: 13px; font-weight: 600; letter-spacing: 1px; color: #5D6D6E; }
+.chip { font-size: 12px; font-weight: 600; color: #17777C; background-color: rgba(23,119,124,.10); border-radius: 12px; padding: 3px 10px; }
+button.pill.start { background: rgba(31,43,45,.11); color: #1F2B2D; }
+button.pill.start:hover { background: rgba(31,43,45,.17); }
+button.openlink { background: none; box-shadow: none; color: #17777C; font-size: 14px; font-weight: 600; padding: 6px 12px; min-height: 0; border-radius: 999px; }
+button.openlink:hover { background-color: rgba(23,119,124,.08); }
+.muted { color: #5D6D6E; font-size: 14px; }
+.tag { font-size: 13px; font-weight: 600; color: #B07D1A; letter-spacing: .5px; }
+button.card { background-color: rgba(255,255,255,.72); border-radius: 20px; box-shadow: none; border: none; padding: 14px; }
+button.card:hover { background-color: rgba(255,255,255,.9); }
+button.card.sel { box-shadow: inset 0 0 0 2.5px #17777C; }
+.cardname { font-size: 15px; font-weight: 500; }
+.cardsub { font-size: 13px; color: #5D6D6E; }
+entry.search { background-color: rgba(255,255,255,.75); border-radius: 999px; min-height: 46px; padding: 0 18px; font-size: 15px;
+  box-shadow: none; border: none; outline: none; }
+button.chipbtn { background-color: rgba(23,119,124,.10); color: #17777C; border-radius: 999px; min-height: 46px; padding: 0 20px;
+  font-size: 14px; font-weight: 600; box-shadow: none; }
+.numdot { background-color: rgba(23,119,124,.12); color: #17777C; border-radius: 999px; font-weight: 650; min-width: 36px; min-height: 36px; }
+.bignum { font-size: 54px; font-weight: 650; letter-spacing: -1.6px; }
+.bignum-sub { font-size: 14px; font-weight: 500; color: #5D6D6E; }
+tooltip { background-color: #FFFFFF; color: #1F2B2D; border-radius: 14px; padding: 4px 6px; box-shadow: 0 10px 30px rgba(31,43,45,.16); }
+tooltip label { color: #1F2B2D; font-size: 14px; }
+'''
+
+
+def plural(n, one, many):
+    return f'{n} {one if n == 1 else many}'
+
+
+# Vorschau der vier Mauszeiger (weiß mit Schatten, wie die echten Themen)
+CURSOR_SVG = {
+    'Punkt': '<circle cx="10" cy="14" r="5"/><circle cx="30" cy="14" r="7.5" fill="none" stroke="#fff" stroke-width="2.6"/>'
+             '<circle cx="30" cy="14" r="3"/><rect x="46" y="5" width="3" height="18" rx="1.5"/>',
+    'Tropfen': '<path d="M3 3c8 2 15 6.5 15 12.5a6.5 6.5 0 0 1-11.4 4.2C4.2 16 3.3 9.5 3 3z"/>'
+               '<path d="M27 13V6.5a1.8 1.8 0 0 1 3.6 0V12a1.8 1.8 0 0 1 3.6 0v1.5a1.8 1.8 0 0 1 3.6 0v6c0 3.5-2.5 6-6 6h-.6c-2.2 0-3.6-.8-4.8-2.6L23.6 19a1.7 1.7 0 0 1 2.7-2z"/>'
+               '<rect x="46" y="5" width="3" height="18" rx="1.5"/>',
+    'Zeiger': '<path d="M4.5 3.2c-.8-.5-1.8 0-1.8 1v15.6c0 1 1.2 1.4 1.9.7l4.3-4.4 6.6-.6c1-.1 1.3-1.2.6-1.8z"/>'
+              '<path d="M27 13V6.5a1.8 1.8 0 0 1 3.6 0V12a1.8 1.8 0 0 1 3.6 0v1.5a1.8 1.8 0 0 1 3.6 0v6c0 3.5-2.5 6-6 6h-.6c-2.2 0-3.6-.8-4.8-2.6L23.6 19a1.7 1.7 0 0 1 2.7-2z"/>'
+              '<rect x="46" y="5" width="3" height="18" rx="1.5"/>',
+    'Pfeil': '<path d="M4.2 3.4c-.8-.5-1.7 0-1.7.9v15.6c0 .9 1.1 1.4 1.8.8l3.6-3.6 2.8 6c.3.6 1 .9 1.6.6l1.5-.7c.6-.3.9-1 .6-1.6l-2.8-5.9 5.2-.4c.9-.1 1.3-1.2.6-1.8z"/>'
+             '<path d="M27 13V6.5a1.8 1.8 0 0 1 3.6 0V12a1.8 1.8 0 0 1 3.6 0v1.5a1.8 1.8 0 0 1 3.6 0v6c0 3.5-2.5 6-6 6h-.6c-2.2 0-3.6-.8-4.8-2.6L23.6 19a1.7 1.7 0 0 1 2.7-2z"/>'
+             '<rect x="46" y="5" width="3" height="18" rx="1.5"/>',
+}
+
+
+def cursor_preview(name):
+    px = 2 * SCALE
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{60 * px}" height="{30 * px}" viewBox="-3 -2 58 30">'
+           '<defs><filter id="s" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="1.2" stdDeviation="1.1" '
+           'flood-color="#000" flood-opacity=".5"/></filter></defs>'
+           f'<g fill="#fff" filter="url(#s)">{CURSOR_SVG.get(name, CURSOR_SVG["Zeiger"])}</g></svg>')
+    loader = GdkPixbuf.PixbufLoader.new_with_type('svg')
+    loader.write(svg.encode())
+    loader.close()
+    pb = loader.get_pixbuf()
+    area = Gtk.DrawingArea(content_width=120, content_height=60, halign=Gtk.Align.CENTER)
+
+    def draw(_a, cr, w, h):
+        cr.scale(120 / pb.get_width(), 60 / pb.get_height())
+        Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+        cr.paint()
+    area.set_draw_func(draw)
+    return area
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title='Assistant', default_width=W, default_height=H)
+        global SCALE
+        mons = Gdk.Display.get_default().get_monitors()
+        SCALE = max([2] + [mons.get_item(i).get_scale_factor() for i in range(mons.get_n_items())])
+        self.set_size_request(900, 660)
+        self.add_css_class('feder')
+        self.steps = build_steps()
+        self.checked = False
+        self.busy = False
+        self.tab = 'System'
+        self.cancel = False
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=200)
+        overlay = Gtk.Overlay(child=self.stack)
+        close = Gtk.Button(tooltip_text='Fenster schließen', halign=Gtk.Align.END, valign=Gtk.Align.START, margin_end=24, margin_top=22)
+        close.set_child(icon('close', TEXT, 18))
+        close.add_css_class('flatglyph')
+        close.connect('clicked', lambda *_: self.close())
+        overlay.add_overlay(close)
+        self.set_content(Gtk.WindowHandle(child=overlay))
+        self.connect('notify::is-active', self.on_active)
+        self.build_home()
+        self.refresh()
+
+    # ---------- Hilfen
+    def put(self, name, widget, show=True):
+        old = self.stack.get_child_by_name(name)
+        if old:
+            self.stack.get_page(old).set_property('name', f'alt-{id(old)}')
+        self.stack.add_named(widget, name)
+        if show:
+            self.stack.set_visible_child_name(name)
+        if old:
+            GLib.timeout_add(400, lambda: (self.stack.remove(old) if old.get_parent() else None, False)[1])
+
+    def go(self, name):
+        if name == 'home':
+            self.update_home()
+            self.stack.set_visible_child_name('home')
+        elif name == 'steps':
+            self.show_steps(self.tab)
+        else:
+            self.stack.set_visible_child_name(name)
+
+    def bg(self, work, done):
+        def t():
+            try:
+                res = work()
+            except Exception as e:
+                log(f'Fehler: {e}')
+                res = e
+            GLib.idle_add(lambda: (done(res), False)[1])
+        threading.Thread(target=t, daemon=True).start()
+
+    def on_active(self, *_):
+        # zurück aus einem Terminal oder den Einstellungen: neu prüfen
+        if self.is_active() and self.checked and not self.busy and getattr(self, 'recheck', False):
+            self.recheck = False
+            self.refresh()
+
+    def step(self, sid):
+        return next(s for s in self.steps if s.id == sid)
+
+    def visible(self, cat=None):
+        return [s for s in self.steps if s.status not in ('hide',) and (cat is None or s.cat == cat)]
+
+    def counts(self):
+        vis = [s for s in self.visible() if s.status != 'opt']
+        done = sum(1 for s in vis if s.status == 'ok')
+        return done, len(vis)
+
+    def open_count(self, cat):
+        return sum(1 for s in self.visible(cat) if s.status in ('offen', 'testen'))
+
+    # ---------- Prüfen
+    def refresh(self):
+        global _flatpaks
+        _flatpaks = None
+
+        def work():
+            load_profile()
+            for s in self.steps:
+                s.check()
+            return True
+
+        def done(_):
+            self.checked = True
+            self.update_home()
+            name = self.stack.get_visible_child_name()
+            if name == 'steps':
+                self.show_steps(self.tab, show=False)
+            test = os.environ.get('FEDER_ASSISTANT_SHOT')
+            if test:
+                GLib.timeout_add(300, lambda: (self.test_jump(test), False)[1])
+        self.bg(work, done)
+
+    # ---------- Startseite
+    def build_home(self):
+        p = Page(self)
+        self.h_ring = Ring(240)
+        self.h_ring.set_margin_top(64)
+        num = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER)
+        self.h_num = label('…', 'bignum', center=True)
+        self.h_of = label('', 'bignum-sub', center=True)
+        num.append(self.h_num)
+        num.append(self.h_of)
+        self.h_ring.add('num', num)
+        self.h_ring.add('check', icon('check', TEXT, 44, 1.6))
+        p.body.append(self.h_ring)
+        p.heading('Schaue nach …', '', top=28)
+        self.h_title, self.h_sub = p.h1, p.sub
+        tiles = Gtk.Box(halign=Gtk.Align.CENTER, margin_top=40, homogeneous=True)
+        self.tiles = {}
+        for cat in CATS:
+            glyph, color = CAT_ICON[cat]
+            b = Gtk.Button()
+            b.add_css_class('tile')
+            b.set_size_request(150, -1)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            ib = Gtk.Box(halign=Gtk.Align.CENTER)
+            ib.append(icon(glyph, color, 36))
+            box.append(ib)
+            n = label(cat, 'fname', center=True)
+            n.set_margin_top(10)
+            box.append(n)
+            s = label('…', 'fsub', center=True)
+            s.set_margin_top(2)
+            box.append(s)
+            b.set_child(box)
+            b.connect('clicked', lambda _b, c=cat: self.show_steps(c))
+            tiles.append(b)
+            self.tiles[cat] = s
+        p.body.append(tiles)
+        p.buttons(button('Alle Schritte', 'main', lambda: self.show_steps(self.tab)))
+        self.put('home', p)
+
+    def update_home(self):
+        if not self.checked:
+            self.h_ring.set('progress', 'num', 0)
+            return
+        done, total = self.counts()
+        left = total - done
+        if left == 0:
+            self.h_ring.set('ok', 'check')
+            self.h_title.set_label('Alles eingerichtet')
+        else:
+            self.h_num.set_label(str(done))
+            self.h_of.set_label(f'von {total} erledigt')
+            self.h_ring.set('progress', 'num', done / max(total, 1))
+            self.h_title.set_label(plural(left, 'Schritt offen', 'Schritte offen'))
+        self.h_sub.set_label('Laptop erkannt' if is_laptop() else 'PC erkannt')
+        for cat, lab in self.tiles.items():
+            o = self.open_count(cat)
+            lab.set_label(f'{o} offen' if o else 'Fertig')
+            lab.set_css_classes(['fsub', 'strong'] if o else ['fsub'])
+
+    # ---------- Alle Schritte (Reiter)
+    def show_steps(self, cat, show=True):
+        self.tab = cat
+        p = Page(self, back='home')
+        h = label('Alle Schritte', 'h1', center=True)
+        h.set_margin_top(66)
+        p.body.append(h)
+        tabs = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER, margin_top=22)
+        tabs.add_css_class('tabs')
+        first = None
+        for c in CATS:
+            t = Gtk.ToggleButton()
+            t.add_css_class('tab')
+            inner = Gtk.Box(spacing=8)
+            inner.append(Gtk.Label(label=c))
+            o = self.open_count(c)
+            if o:
+                inner.append(label(str(o), 'count'))
+            t.set_child(inner)
+            if first:
+                t.set_group(first)
+            else:
+                first = t
+            t.set_active(c == cat)
+            t.connect('toggled', lambda b, c=c: b.get_active() and c != self.tab and self.show_steps(c))
+            tabs.append(t)
+        p.body.append(tabs)
+
+        items = self.visible(cat)
+        two = len(items) > 8
+        width = 860 if two else 540
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER, margin_top=26)
+        outer.set_size_request(width, -1)
+        groups = []
+        for s in items:
+            if not groups or groups[-1][0] != s.sub:
+                groups.append((s.sub, []))
+            groups[-1][1].append(s)
+        for sub, group in groups:
+            if sub:
+                chipbox = Gtk.Box(margin_top=14, margin_bottom=4, margin_start=14)
+                chipbox.append(label(f'Nur {sub}', 'chip'))
+                outer.append(chipbox)
+            if two:
+                grid = Gtk.Grid(column_spacing=40, column_homogeneous=True)
+                half = (len(group) + 1) // 2
+                for i, s in enumerate(group):
+                    grid.attach(self.step_row(s), i // half, i % half, 1, 1)
+                outer.append(grid)
+            else:
+                for s in group:
+                    outer.append(self.step_row(s))
+        sw = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        sw.set_child(outer)
+        p.body.append(sw)
+        runnable = [s for s in items if s.runnable and s.status == 'offen']
+        if runnable:
+            p.buttons(button(f'Alle ausführen ({len(runnable)})', 'main', lambda: self.run_steps(runnable)))
+        else:
+            p.buttons()
+        self.put('steps', p, show)
+
+    def step_row(self, s):
+        r = Gtk.Box(spacing=12, valign=Gtk.Align.CENTER)
+        r.add_css_class('srow')
+        r.set_tooltip_text(s.explain)
+        r.append(label(s.name, 'row-name'))
+        r.get_first_child().set_hexpand(True)
+        right = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+        if s.status == 'ok':
+            right.append(icon('check', GREEN, 22, 2.2))
+            if s.kind == 'L' and s.open_cmd:
+                b = Gtk.Button(label='Öffnen')
+                b.add_css_class('openlink')
+                b.connect('clicked', lambda *_: start(s.open_cmd))
+                right.append(b)
+        elif s.status == 'passt-nicht':
+            right.append(label('Passt nicht', 'muted'))
+        elif s.status == 'wartet':
+            right.append(label('Wartet', 'muted'))
+        elif s.kind in 'AL':
+            b = Gtk.Button(label='Ausführen')
+            b.add_css_class('pill')
+            b.connect('clicked', lambda *_: self.run_steps([s]))
+            right.append(b)
+        else:
+            b = Gtk.Button(label='Starten')
+            b.add_css_class('pill')
+            b.add_css_class('start')
+            b.connect('clicked', lambda *_: self.start_assist(s))
+            right.append(b)
+        r.append(right)
+        return r
+
+    # ---------- Ausführen
+    def run_steps(self, steps, back='steps', after=None):
+        if self.busy:
+            return
+        self.busy, self.cancel = True, False
+        jobs = []
+        for s in steps:
+            for j in s.jobs():
+                jobs.append((s, j))
+        p = Page(self)
+        ring = Ring(318)
+        ring.set_margin_top(64)
+        glyph = Gtk.Box()
+        ring.add('g', glyph)
+        p.body.append(ring)
+        p.heading('', '', top=28)
+        title, sub = p.h1, p.sub
+        cancel = button('Abbrechen', 'second', lambda: setattr(self, 'cancel', True))
+        p.buttons(cancel)
+        self.put('run', p)
+        total = max(len(jobs), 1)
+        result = {'failed': [], 'term': []}
+
+        def ui(i, j, s):
+            clear(glyph)
+            glyph.append(icon(CAT_ICON[s.cat][0], CAT_ICON[s.cat][1], 64, 1.2))
+            ring.set('progress', 'g', i / total)
+            title.set_label(j.label)
+            sub.set_label(f'{i + 1} von {total}')
+
+        def work():
+            for i, (s, j) in enumerate(jobs):
+                if self.cancel:
+                    break
+                if s.id in result['failed']:
+                    continue
+                GLib.idle_add(ui, i, j, s)
+                ok, msg = True, ''
+                if j.kind == 'root':
+                    args = j.payload() if callable(j.payload) else j.payload
+                    if args is None:
+                        continue
+                    code, out = run(['pkexec', HELPER] + args, 7200)
+                    ok, msg = code == 0, out[-400:]
+                    if code in (126, 127) and 'pkexec' not in out:
+                        msg = 'Abfrage abgebrochen'
+                elif j.kind == 'user':
+                    try:
+                        ok, msg = j.payload()
+                    except Exception as e:
+                        ok, msg = False, str(e)
+                elif j.kind == 'term':
+                    cmd = j.payload()
+                    if cmd:
+                        result['term'].append((s, cmd))
+                log(f'{s.name}: {j.label}: {"ok" if ok else "FEHLER " + msg}')
+                if not ok:
+                    result['failed'].append(s.id)
+            if result['term'] and not self.cancel:
+                lines = ['echo "Assistant installiert jetzt deine eigenen Apps. Bei Bedarf fragt das Terminal nach deinem Passwort."']
+                for s, cmd in result['term']:
+                    lines.append(f'echo; echo "== {s.name}"; {cmd} || echo "{s.name} hat nicht geklappt"')
+                lines.append('echo; read -p "Fertig. Mit Enter schließt du dieses Fenster. "')
+                terminal('; '.join(lines))
+            for s in steps:
+                s.check()
+            return result
+
+        def done(res):
+            self.busy = False
+            if result['term']:
+                self.recheck = True
+            failed = [self.step(x) for x in result['failed']]
+            if after:
+                after(not failed)
+                return
+            self.show_result(steps, failed, bool(result['term']), back)
+        self.bg(work, done)
+
+    def show_result(self, steps, failed, term, back):
+        p = Page(self)
+        ring = Ring(240)
+        ring.set_margin_top(64)
+        p.body.append(ring)
+        if failed:
+            ring.add('x', icon('cross', RASP, 52, 1.6))
+            ring.set('bad', 'x')
+            names = ', '.join(s.name for s in failed[:3]) + (' …' if len(failed) > 3 else '')
+            p.heading(plural(len(failed), 'Schritt hat', 'Schritte haben') + ' nicht geklappt', names, top=28)
+        else:
+            ring.add('ok', icon('check', TEXT, 52, 1.4))
+            ring.set('ok', 'ok')
+            n = len(steps)
+            p.heading('Erledigt' if n == 1 else 'Alles erledigt',
+                      'Den Rest erledigt das Terminal' if term else ('Profil in der Cloud gespeichert' if profile_path() else ''), top=28)
+        save_profile()
+        p.buttons(button('Fertig', 'main', lambda: self.go(back)))
+        self.put('result', p)
+        self.update_home()
+
+    # ---------- Assistenten
+    def start_assist(self, s):
+        {'tastatur': self.a_keyboard, 'wecken': self.a_wake, 'finger': self.a_finger, 'gesicht': self.a_face,
+         'bitwarden': self.a_bitwarden, 'cloud': self.a_cloud, 'mauszeiger': self.a_cursor,
+         'verschluesseln': self.a_encrypt}.get(s.assist, lambda: self.a_manual(s))()
+
+    def assist_page(self, glyph, color, tag, title, sub='', ring_steps=None, back='steps'):
+        p = Page(self, back=back)
+        ring = Ring(240)
+        ring.set_margin_top(64)
+        ring.add('g', icon(glyph, color, 64, 1.3))
+        if ring_steps:
+            ring.set('progress', 'g', ring_steps[0] / ring_steps[1])
+        else:
+            ring.set('ok', 'g')
+        p.body.append(ring)
+        t = label(tag.upper(), 'tag', center=True)
+        t.set_margin_top(26)
+        p.body.append(t)
+        h = label(title, 'h1', center=True, wrap=True)
+        h.set_margin_top(8)
+        h.set_margin_start(120)
+        h.set_margin_end(120)
+        p.body.append(h)
+        if sub:
+            sl = label(sub, 'sub', center=True, wrap=True)
+            sl.set_margin_top(6)
+            sl.set_margin_start(200)
+            sl.set_margin_end(200)
+            p.body.append(sl)
+        return p
+
+    def a_keyboard(self):
+        p = self.assist_page('keyboard', PETROL, 'Tastatur beim Start · Schritt 1 von 2',
+                             'Hat dein Festplatten-Passwort y, z, Umlaute oder Sonderzeichen?', ring_steps=(1, 2))
+
+        def yes():
+            STATE.setdefault('wahl', {})['tastatur'] = 'englisch'
+            save_state(STATE)
+            save_profile()
+            self.step('tastatur').check()
+            q = self.assist_page('keyboard', PETROL, 'Tastatur beim Start', 'Die Tastatur beim Start bleibt englisch',
+                                 'Ändere erst dein Festplatten-Passwort, dann kannst du hier umstellen.')
+            q.buttons(button('Fertig', 'main', lambda: self.go('steps')))
+            self.put('assist2', q)
+
+        def no():
+            s = self.step('tastatur')
+            s._jobs = lambda: [Job('root', 'Tastatur wird umgestellt', ['keymap-de'])]
+            self.run_steps([s], after=lambda ok: self.keyboard_done(ok))
+        p.buttons(button('Ja', 'second', yes, 236), button('Nein', 'main', no, 236))
+        self.put('assist', p)
+
+    def keyboard_done(self, ok):
+        q = self.assist_page('keyboard', PETROL if ok else RASP, 'Tastatur beim Start · Schritt 2 von 2',
+                             'Beim nächsten Start ist die Tastatur deutsch' if ok else 'Umstellen hat nicht geklappt',
+                             '' if ok else 'Die Tastatur beim Start bleibt, wie sie war.', ring_steps=(2, 2))
+        q.buttons(button('Fertig', 'main', lambda: self.go('steps')))
+        self.put('assist', q)
+        self.update_home()
+
+    def a_wake(self):
+        s = self.step('wecken')
+
+        def test_page(_ok=True):
+            p = self.assist_page('plug', PETROL, 'Wecken am Dock · Schritt 2 von 2',
+                                 'Klapp den Laptop am Dock zu, steck ihn ab und nach einer Minute wieder an. Wacht er auf?',
+                                 ring_steps=(2, 2))
+
+            def ja():
+                mark('wecken-getestet')
+                s.check()
+                self.go('steps')
+
+            def nein():
+                q = self.assist_page('plug', RASP, 'Wecken am Dock', 'Dein Dock weckt den Laptop nicht',
+                                     'Öffne ihn dann einfach kurz, Zuklappen am Monitor klappt trotzdem.')
+                q.buttons(button('Fertig', 'main', lambda: self.go('steps')))
+                self.put('assist2', q)
+            p.buttons(button('Nein', 'second', nein, 236), button('Ja', 'main', ja, 236))
+            self.put('assist', p)
+        if s.status == 'offen':
+            s._jobs = lambda: [Job('root', 'Wecken wird eingeschaltet', ['usb-wakeup'])]
+            self.run_steps([s], after=test_page)
+        else:
+            test_page()
+
+    def a_finger(self):
+        p = self.assist_page('finger', GREEN, 'Fingerabdruck', 'Leg deinen Finger in den Einstellungen auf',
+                             'Unter Benutzer bei „Fingerabdruck-Anmeldung“.')
+
+        def opened():
+            self.recheck = True
+            settings_panel('system users', 'users')
+        p.buttons(button('Einstellungen öffnen', 'second', opened, 236),
+                  button('Erledigt', 'main', lambda: (self.step('finger').check(), self.go('steps')), 236))
+        self.put('assist', p)
+
+    def a_face(self):
+        p = self.assist_page('face', GREEN, 'Anmeldung', 'Gesicht einrichten',
+                             'Das übernimmt FaceID mit seinem eigenen Assistenten.' +
+                             ('' if has('faceid') or os.path.exists(os.path.join(HOME, '.local/bin/faceid')) else
+                              ' FaceID wird vorher installiert.'))
+
+        def go_faceid():
+            self.recheck = True
+            fid = shutil.which('faceid') or os.path.join(HOME, '.local/bin/faceid')
+            if os.path.exists(fid):
+                start([fid])
+                self.go('steps')
+            else:
+                self.run_steps([self.step('faceid')])
+        p.buttons(button('Überspringen', 'second', lambda: self.go('steps'), 236),
+                  button('In FaceID einrichten', 'main', go_faceid, 236))
+        self.put('assist', p)
+
+    def a_bitwarden(self):
+        s = self.step('bitwarden')
+        jobs = []
+        if not (flatpak_ok('com.bitwarden.desktop') or rpm_ok('bitwarden')):
+            jobs += flatpak_job('com.bitwarden.desktop', 'Bitwarden')
+        if not os.path.exists('/usr/share/polkit-1/actions/com.bitwarden.Bitwarden.policy'):
+            jobs.append(Job('root', 'Entsperren mit Gesicht wird vorbereitet', ['bitwarden-polkit']))
+
+        def last(_ok=True):
+            p = self.assist_page('lock', OCHER, 'Bitwarden · Schritt 3 von 3',
+                                 'Schalte in Bitwarden das Entsperren per Systemauthentifizierung ein',
+                                 'Einstellungen, Bereich Sicherheit. Danach reichen Gesicht oder Finger.', ring_steps=(2, 3))
+
+            def done():
+                mark('bitwarden-biometrie')
+                s.check()
+                self.go('steps')
+            p.buttons(button('Bitwarden öffnen', 'second', lambda: start(open_flatpak('com.bitwarden.desktop')) if flatpak_ok(
+                'com.bitwarden.desktop') else start(['bitwarden']), 236), button('Erledigt', 'main', done, 236))
+            self.put('assist', p)
+        if jobs:
+            s._jobs = lambda: jobs
+            self.run_steps([s], after=last)
+        else:
+            last()
+
+    def a_manual(self, s):
+        title, btn, action = MANUAL.get(s.id, (s.explain, 'Öffnen', None))
+
+        def do_open():
+            self.recheck = True
+            if isinstance(action, str):  # Flatpak-App, wird bei Bedarf installiert
+                if flatpak_ok(action):
+                    start(open_flatpak(action))
+                else:
+                    s._jobs = lambda: flatpak_job(action, btn.replace(' öffnen', ''))
+                    self.run_steps([s], after=lambda ok: (start(open_flatpak(action)) if ok else None, self.a_manual(s)))
+            elif action:
+                action()
+
+        def done():
+            mark(s.id)
+            s.check()
+            self.go('steps')
+        p = self.assist_page('brush', GREEN, s.name, title)
+        p.buttons(button(btn, 'second', do_open, 236), button('Erledigt', 'main', done, 236))
+        self.put('assist', p)

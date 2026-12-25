@@ -1,0 +1,8 @@
+Mauszeiger im Assistant
+=======================
+Punkt   – eigenes Design (Feder), frei verwendbar.
+Tropfen – beruht auf „Layan cursors“ von vinceliuice (https://github.com/vinceliuice/Layan-cursors),
+          GPL-3.0. Geändert: weiß ohne farbigen Rand, eigener Schatten, hohe Auflösung.
+Zeiger, Pfeil – eigene Pfeile, weitere Zustände (Link, Text, Warten …) aus „Tropfen“, daher ebenfalls GPL-3.0.
+Der vollständige Lizenztext liegt in jedem Thema als Datei LICENSE (~/.local/share/icons/<Name>/LICENSE).
+Quelltext (Bauskripte): https://github.com/Lianeh-pixel/feder-laptop/tree/main/quelltext/mauszeiger
