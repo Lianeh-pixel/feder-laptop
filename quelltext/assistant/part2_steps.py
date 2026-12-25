@@ -403,7 +403,7 @@ def build_steps():
              chk_app('io.github.streetpea.Chiaki4deck'), lambda: flatpak_job('io.github.streetpea.Chiaki4deck', 'chiaki-ng'),
              open_cmd=open_flatpak('io.github.streetpea.Chiaki4deck'), optional=True))
     # Cloud
-    add(Step('cloud', 'Cloud', 'Cloud einbinden', 'S', 'Verbindet einen Cloud-Speicher wie HiDrive und zeigt ihn als Ordner in Files.',
+    add(Step('cloud', 'Cloud', 'Cloud einbinden', 'S', 'Verbindet deinen Cloud-Speicher und zeigt ihn als Ordner in Files. Den Anbieter wählst du selbst.',
              chk_cloud, assist='cloud'))
     add(Step('verschluesseln', 'Cloud', 'Ordner verschlüsseln', 'S',
              'Legt in deiner Cloud einen verschlüsselten Ordner „Tresor“ an. Die zwei Passwörter bewahrst du in Bitwarden auf.',
