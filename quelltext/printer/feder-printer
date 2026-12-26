@@ -18,7 +18,7 @@ except (ValueError, ImportError):
     Poppler = None
 
 APP_ID = 'io.github.lianehpixel.FederPrinter'
-VERSION = '1.0.0'
+VERSION = '1.0.1'
 HELPER = '/usr/libexec/feder-printer-helper'
 HOME = os.path.expanduser('~')
 CONF_DIR = os.path.join(HOME, '.config', 'feder-printer')
