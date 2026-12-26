@@ -4,11 +4,11 @@
       <stop offset="0" stop-color="#1B8C91"/><stop offset=".38" stop-color="#23916A"/>
       <stop offset=".7" stop-color="#BE425F"/><stop offset="1" stop-color="#B58118"/>
     </linearGradient>
-    <mask id="m"><rect width="128" height="128" fill="#fff"/><path d="M30 68h68v53H30z" fill="#000"/></mask>
+    <mask id="m"><rect width="128" height="128" fill="#fff"/><path d="M30 68h68v53H30z" fill="#000"/><circle cx="101" cy="55" r="5.5" fill="#000"/></mask>
   </defs>
   <rect x="34" y="8" width="60" height="44" rx="7" fill="#B58118"/>
   <rect x="6" y="36" width="116" height="56" rx="20" fill="url(#g)" mask="url(#m)"/>
-  <circle cx="101" cy="55" r="5.5" fill="#fff"/>
+  
   <path d="M42 83h44" stroke="#17777C" stroke-width="6" stroke-linecap="round"/>
   <path d="M42 97h44" stroke="#B07D1A" stroke-width="6" stroke-linecap="round"/>
   <path d="M42 111h28" stroke="#BE425F" stroke-width="6" stroke-linecap="round"/>
