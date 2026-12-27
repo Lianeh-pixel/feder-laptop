@@ -101,19 +101,44 @@ def manual_step(sid, name, explain, check=None, assist='manuell'):
 
 
 # --- Eigene App-Symbole (aus Lias Projekt „Apps“, liegen dem Assistant bei)
+# Das Skript legt ein eigenes Symbolthema „Lia-Symbole“ an, das alles Übrige vom bisherigen Thema (z. B. Papirus) erbt.
 SYMBOLE_PAKET = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'symbole.tar.gz')
-SYMBOLE_STAND = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.join(HOME, '.local', 'share'), 'feder-symbole', 'installiert.json')
+_DATA = os.environ.get('XDG_DATA_HOME') or os.path.join(HOME, '.local', 'share')
+SYMBOLE_STAND = os.path.join(_DATA, 'lia-symbole')
+LIA_THEME = 'Lia-Symbole'
+LIA_THEME_INDEX = os.path.join(_DATA, 'icons', LIA_THEME, 'index.theme')
+
+
+def lia_theme_active():
+    return (gget('org.gnome.desktop.interface', 'icon-theme') or '') == LIA_THEME and os.path.exists(LIA_THEME_INDEX)
 
 
 def chk_symbole():
-    old = SYMBOLE_STAND.replace('feder-symbole', 'lia-symbole')
-    return 'ok' if os.path.exists(SYMBOLE_STAND) or os.path.exists(old) else 'offen'
+    return 'ok' if lia_theme_active() and os.path.exists(os.path.join(SYMBOLE_STAND, 'installiert.json')) else 'offen'
+
+
+def _undo_feder_symbole():
+    """Aufräumen der kurzlebigen Fassung aus Assistant 1.0.30 (Ordner feder-symbole)."""
+    state = os.path.join(_DATA, 'feder-symbole')
+    man = os.path.join(state, 'installiert.json')
+    if not os.path.exists(man):
+        return
+    try:
+        for item in reversed(json.load(open(man, encoding='utf-8'))):
+            if os.path.exists(item['file']):
+                os.remove(item['file'])
+            if item.get('backup') and os.path.exists(item['backup']):
+                shutil.move(item['backup'], item['file'])
+    except (OSError, ValueError, KeyError) as e:
+        log(f'feder-symbole aufräumen: {e}')
+    shutil.rmtree(state, ignore_errors=True)
 
 
 def symbole_jobs(back=False):
     def work():
         if not os.path.exists(SYMBOLE_PAKET):
             return False, 'Symbole fehlen, bitte Assistant neu installieren'
+        _undo_feder_symbole()
         tmp = tempfile.mkdtemp(prefix='symbole-')
         try:
             with tarfile.open(SYMBOLE_PAKET) as t:
@@ -376,13 +401,40 @@ def chk_accent():
     return 'ok' if marked('hintergrund') or gget('org.gnome.desktop.interface', 'accent-color') not in (None, 'blue') else 'offen'
 
 
+def lia_theme_inherits():
+    try:
+        for line in open(LIA_THEME_INDEX, encoding='utf-8'):
+            if line.startswith('Inherits='):
+                return line[9:].strip()
+    except OSError:
+        pass
+    return ''
+
+
 def chk_papirus():
+    if lia_theme_active():  # eigene Symbole obendrauf, Papirus darunter
+        return 'ok' if lia_theme_inherits().startswith('Papirus') else 'offen'
     return 'ok' if (gget('org.gnome.desktop.interface', 'icon-theme') or '').startswith('Papirus') else 'offen'
+
+
+def set_papirus():
+    if lia_theme_active():
+        # Eigene Symbole bleiben vorne, Papirus kommt darunter (auch für „Zurück“ merken)
+        lines = open(LIA_THEME_INDEX, encoding='utf-8').read().splitlines()
+        lines = ['Inherits=Papirus,hicolor' if l.startswith('Inherits=') else l for l in lines]
+        open(LIA_THEME_INDEX, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+        open(os.path.join(SYMBOLE_STAND, 'thema-vorher'), 'w', encoding='utf-8').write('Papirus')
+        gset('org.gnome.desktop.interface', 'icon-theme', "'Adwaita'")
+        time.sleep(1)
+        gset('org.gnome.desktop.interface', 'icon-theme', f"'{LIA_THEME}'")
+    else:
+        gset('org.gnome.desktop.interface', 'icon-theme', "'Papirus'")
+    return True, ''
 
 
 def job_papirus():
     return [Job('root', 'Symbole werden installiert', ['dnf-install', 'papirus-icon-theme']),
-            Job('user', 'Symbole werden eingestellt', lambda: (gset('org.gnome.desktop.interface', 'icon-theme', "'Papirus'"), '')) ]
+            Job('user', 'Symbole werden eingestellt', set_papirus)]
 
 
 def chk_clock():
@@ -672,7 +724,7 @@ def build_steps():
     add(Step('uhr', 'Aussehen', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock))
     add(manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar))
     st = Step('symbole', 'Aussehen', 'Eigene App-Symbole', 'A',
-              'Gibt typischen GNOME-Apps wie Wetter, Karten, Kamera oder Software deine eigenen Symbole. Mit „Zurück“ kommen die alten wieder.',
+              'Gibt typischen Apps wie Wetter, Kamera, Software, Brave, Firefox oder Steam deine eigenen Symbole, dazu Papierkorb und Downloads. Mit „Zurück“ kommen die alten wieder.',
               chk_symbole, lambda: symbole_jobs())
     st.undo = lambda: symbole_jobs(True)
     add(st)
