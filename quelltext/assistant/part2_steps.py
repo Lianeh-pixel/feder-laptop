@@ -99,6 +99,37 @@ def manual_step(sid, name, explain, check=None, assist='manuell'):
     return Step(sid, 'Aussehen', name, 'S', explain, check or (lambda: 'ok' if marked(sid) else 'offen'), assist=assist)
 
 
+
+# --- Eigene App-Symbole (aus Lias Projekt „Apps“, liegen dem Assistant bei)
+SYMBOLE_PAKET = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'symbole.tar.gz')
+SYMBOLE_STAND = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.join(HOME, '.local', 'share'), 'feder-symbole', 'installiert.json')
+
+
+def chk_symbole():
+    old = SYMBOLE_STAND.replace('feder-symbole', 'lia-symbole')
+    return 'ok' if os.path.exists(SYMBOLE_STAND) or os.path.exists(old) else 'offen'
+
+
+def symbole_jobs(back=False):
+    def work():
+        if not os.path.exists(SYMBOLE_PAKET):
+            return False, 'Symbole fehlen, bitte Assistant neu installieren'
+        tmp = tempfile.mkdtemp(prefix='symbole-')
+        try:
+            with tarfile.open(SYMBOLE_PAKET) as t:
+                t.extractall(tmp, filter='data')
+            cmd = ['python3', '-I', os.path.join(tmp, 'installer.py'), os.path.join(tmp, 'symbole')]
+            if back:
+                cmd.append('--zurueck')
+            code, out = run_live(cmd, 120)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        if code != 0:
+            return False, (out.strip().splitlines() or ['Fehler'])[-1]
+        missing = [l for l in out.splitlines() if l.startswith('Nicht gefunden')]
+        return True, missing[0] if missing else ''
+    return [Job('user', 'Alte Symbole kommen zurück' if back else 'Eigene Symbole werden eingesetzt', work)]
+
 # --- einzelne Prüfungen
 
 def chk_updates():
@@ -530,7 +561,11 @@ def build_steps():
                  'Fenster rasten in festen Bereichen ein, zum Beispiel drei Spalten, nur wenn es passt.'))
     add(Step('uhr', 'Aussehen', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock))
     add(manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar))
-    add(manual_step('symbole', 'Einzelne App-Symbole', 'Du tauschst die Symbole einzelner Apps mit dem Menü-Editor „Main Menu“.'))
+    st = Step('symbole', 'Aussehen', 'Eigene App-Symbole', 'A',
+              'Gibt typischen GNOME-Apps wie Wetter, Karten, Kamera oder Software deine eigenen Symbole. Mit „Zurück“ kommen die alten wieder.',
+              chk_symbole, lambda: symbole_jobs())
+    st.undo = lambda: symbole_jobs(True)
+    add(st)
     add(manual_step('anmeldebild', 'Anmeldebildschirm',
                     'Eigenes Bild am Anmeldebildschirm mit „Login Manager Settings“, vorsichtig, weil dort auch FaceID läuft.'))
     return S
@@ -555,8 +590,6 @@ MANUAL = {
     'profilbild': ('Wähl in den Einstellungen ein Bild für dein Konto', 'Einstellungen öffnen',
                    lambda: settings_panel('system users', 'users')),
     'drucker': ('Verbinde deinen Drucker und druck eine Testseite', 'Printer öffnen', lambda: open_printer()),
-    'symbole': ('Tausch in „Main Menu“ die Symbole, die du ändern willst', 'Main Menu öffnen',
-                'page.codeberg.libre_menu_editor.LibreMenuEditor'),
     'anmeldebild': ('Wähl in „Login Manager Settings“ ein Bild für die Anmeldung', 'Öffnen',
                     'io.github.realmazharhussain.GdmSettings'),
 }
@@ -572,5 +605,5 @@ TEST_STATUS = {
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
-    'symbole': 'offen', 'anmeldebild': 'offen',
+    'symbole': 'ok', 'anmeldebild': 'offen',
     'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}

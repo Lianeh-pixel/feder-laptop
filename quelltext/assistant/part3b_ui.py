@@ -418,6 +418,12 @@ class Window(Adw.ApplicationWindow):
                 b.add_css_class('openlink')
                 b.connect('clicked', lambda *_: start(s.open_cmd))
                 right.append(b)
+            if getattr(s, 'undo', None):
+                b = Gtk.Button(label='Zurück', tooltip_text='Macht diesen Schritt rückgängig')
+                b.add_css_class('openlink')
+                b.connect('clicked', lambda *_: self.run_steps(
+                    [Step(s.id + '-zurueck', s.cat, s.name + ' zurück', 'A', s.explain, lambda: 'offen', s.undo)]))
+                right.append(b)
         elif s.status == 'passt-nicht':
             right.append(label('Passt nicht', 'muted'))
         elif s.status == 'wartet':
