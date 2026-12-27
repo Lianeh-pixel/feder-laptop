@@ -131,9 +131,9 @@ Wants=network-online.target
 
 [Service]
 Type=notify
-ExecStartPre=/usr/bin/mkdir -p %h/{folder}
-ExecStart={shutil.which('rclone') or '/usr/bin/rclone'} mount {rname}:{sub} %h/{folder} --vfs-cache-mode full --vfs-cache-max-size 10G
-ExecStop=/usr/bin/fusermount3 -u -z %h/{folder}
+ExecStartPre=/usr/bin/mkdir -p "%h/{folder}"
+ExecStart={shutil.which('rclone') or '/usr/bin/rclone'} mount "{rname}:{sub}" "%h/{folder}" --vfs-cache-mode full --vfs-cache-max-size 10G
+ExecStop=/usr/bin/fusermount3 -u -z "%h/{folder}"
 Restart=on-failure
 RestartSec=20
 
@@ -204,13 +204,36 @@ WantedBy=default.target
             pw2.set_text('')
             s = self.step('verschluesseln')
 
+            def clean(text):
+                # nie Passwörter (auch verschleierte) ins Protokoll oder auf den Bildschirm
+                return '\n'.join(l for l in (text or '').splitlines() if 'password' not in l.lower() and a not in l and b not in l)
+
             def work():
-                code, out = run(['rclone', 'mkdir', target], 120)
+                self._enc_err = ''
+                # Ordner über den eingebundenen Cloud-Ordner anlegen (gleiche Stelle wie remote:sub/Tresor)
+                try:
+                    os.makedirs(os.path.join(path, 'Tresor'), exist_ok=True)
+                except OSError as e:
+                    code, out = run(['rclone', 'mkdir', target], 120)
+                    if code != 0:
+                        self._enc_err = f'Der Ordner „Tresor“ ließ sich in deiner Cloud nicht anlegen ({e.strerror}).'
+                        return False, clean(out)[-300:] or str(e)
+                obs = []
+                for pw in (a, b):
+                    p_ = subprocess.run(['rclone', 'obscure', '-'], input=pw, capture_output=True, text=True, timeout=30)
+                    if p_.returncode != 0:
+                        self._enc_err = 'rclone konnte die Passwörter nicht vorbereiten.'
+                        return False, clean(p_.stderr)[-300:]
+                    obs.append(p_.stdout.strip())
+                code, out = run(['rclone', 'config', 'create', 'tresor', 'crypt', f'remote={target}',
+                                 'filename_encryption=standard', 'directory_name_encryption=true',
+                                 f'password={obs[0]}', f'password2={obs[1]}', '--no-obscure', '--non-interactive'], 60)
+                obs.clear()
                 if code != 0:
-                    return False, out[-300:]
-                code, out = run(['rclone', 'config', 'create', 'tresor', 'crypt', f'remote={target}', 'filename_encryption=standard',
-                                 'directory_name_encryption=true', f'password={a}', f'password2={b}', '--obscure'], 60)
-                return code == 0, out[-300:] if code else ''
+                    msg = clean(out).strip().splitlines()
+                    self._enc_err = 'Der Tresor ließ sich nicht einrichten: ' + (msg[-1][:160] if msg else f'Fehler {code}')
+                    return False, clean(out)[-300:]
+                return True, ''
             s._jobs = lambda: [Job('user', 'Tresor wird angelegt', work)]
             self.run_steps([s], after=self.encrypt_done)
         go.connect('clicked', lambda *_: start_encrypt())
@@ -222,10 +245,14 @@ WantedBy=default.target
         tr.check()
         p = self.assist_page('lock', OCHER if ok else RASP, 'Ordner verschlüsseln · Schritt 2 von 2',
                              'Dein Tresor ist angelegt' if ok else 'Anlegen hat nicht geklappt',
-                             'Mit Feder Tresor öffnest und schließt du ihn per Klick.' if ok else 'Details stehen im Protokoll.', ring_steps=(2, 2))
+                             'Mit Feder Tresor öffnest und schließt du ihn per Klick.' if ok else
+                             (getattr(self, '_enc_err', '') or 'Details stehen im Protokoll.'), ring_steps=(2, 2))
         if ok and tr.status != 'ok':
             p.buttons(button('Später', 'second', lambda: self.go('steps'), 236),
                       button('Feder Tresor installieren', 'main', lambda: self.run_steps([tr]), 236))
+        elif not ok:
+            p.buttons(button('Protokoll öffnen', 'second', lambda: open_url('file://' + LOG_FILE), 236),
+                      button('Noch einmal', 'main', self.a_encrypt, 236))
         else:
             p.buttons(button('Fertig', 'main', lambda: self.go('steps')))
         self.put('assist', p)

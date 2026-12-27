@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.0.18'
+VERSION = '1.0.20'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -216,13 +216,29 @@ def marked(key):
 def cloud_dirs():
     """Eingebundene Clouds: Ordner, die ein rclone-Mount-Dienst des Assistant oder von früher bereitstellt."""
     found = []
+    import shlex
     for unit in sorted(glob.glob(os.path.join(HOME, '.config/systemd/user/*-mount.service'))):
-        txt = read(unit)
-        m = re.search(r'rclone\S*\s+mount\s+(\S+?):(\S*)\s+(\S+)', txt)
-        if not m or m.group(1) == 'tresor':
+        line = next((l.split('=', 1)[1] for l in read(unit).splitlines() if l.strip().startswith('ExecStart=')), '')
+        try:
+            words = shlex.split(line)
+        except ValueError:
             continue
-        path = m.group(3).replace('%h', HOME).replace('${HOME}', HOME).replace('$HOME', HOME)
-        found.append((m.group(1), path, os.path.basename(unit), m.group(2)))
+        if 'mount' not in words:
+            continue
+        # nach „mount“: erstes Wort mit „remote:“ ist die Quelle, das nächste Nicht-Option-Wort der Ordner
+        rest = words[words.index('mount') + 1:]
+        spec = next((w for w in rest if not w.startswith('-') and re.match(r'^[\w.+@ -]+:', w)), None)
+        if not spec:
+            continue
+        after = rest[rest.index(spec) + 1:]
+        path = next((w for w in after if not w.startswith('-')), None)
+        remote, sub = spec.split(':', 1)
+        if not path or remote == 'tresor':
+            continue
+        path = path.replace('%h', HOME).replace('${HOME}', HOME).replace('$HOME', HOME)
+        if path.startswith('~'):
+            path = HOME + path[1:]
+        found.append((remote, path, os.path.basename(unit), sub.strip('/')))
     return found
 
 
