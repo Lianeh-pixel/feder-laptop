@@ -350,7 +350,6 @@ AUTOSTART_APPS = [  # angezeigter Name, mögliche .desktop-Dateien
     ('Brave', ('com.brave.Browser.desktop', 'brave-browser.desktop')),
     ('Claude', ('claude-desktop.desktop', 'Claude.desktop')),
     ('Discord', ('com.discordapp.Discord.desktop', 'discord.desktop')),
-    ('Mission Center', ('io.missioncenter.MissionCenter.desktop',)),
     ('Notes', ('io.github.lianehpixel.FederNote.desktop',)),
     ('Office', ('feder-office.desktop', 'io.github.lianehpixel.FederOffice.desktop')),
     ('Proton Mail', ('me.proton.Mail.desktop', 'proton-mail.desktop')),
@@ -491,8 +490,6 @@ def build_steps():
              'Öffnet und schließt deinen verschlüsselten Ordner. Wartet, bis du unter Cloud einen Ordner verschlüsselt hast.',
              chk_tresor_app, lambda: feder_term_job('Tresor', r'^tresor-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-tresor']))
-    add(Step('mission', A, 'Mission Center', 'L', 'Task-Manager für Prozesse und Auslastung.', chk_app('io.missioncenter.MissionCenter'),
-             lambda: flatpak_job('io.missioncenter.MissionCenter', 'Mission Center'), open_cmd=open_flatpak('io.missioncenter.MissionCenter')))
     add(Step('proton', A, 'Proton Mail', 'L', 'E-Mail-App von Proton.', chk_app('me.proton.Mail', ('proton-mail',)),
              lambda: flatpak_job('me.proton.Mail', 'Proton Mail'), open_cmd=open_flatpak('me.proton.Mail')))
     add(Step('steam', A, 'Steam', 'L', 'Spiele.', chk_app('com.valvesoftware.Steam', ('steam',)),
@@ -565,7 +562,7 @@ TEST_STATUS = {
     'updates': 'offen', 'flathub': 'ok', 'tastatur': 'offen', 'inter': 'offen', 'energie': 'ok', 'zuklappen': 'offen',
     'wecken': 'testen', 'finger': 'ok', 'gesicht': 'ok', 'bitwarden': 'ok', 'brave': 'ok', 'claude': 'ok',
     'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',
-    'tresor': 'wartet', 'mission': 'offen', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
+    'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'burn': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
     'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
