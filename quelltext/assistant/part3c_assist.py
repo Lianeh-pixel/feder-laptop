@@ -368,6 +368,9 @@ WantedBy=default.target
     def test_jump(self, what):
         if what.startswith('run:'):
             self.run_steps([self.step(what[4:])])
+        elif what == 'steps-refresh':  # Prüfung endet, während „Alle Schritte“ offen ist
+            self.show_steps('System')
+            GLib.timeout_add(800, lambda: (self.refresh(), False)[1])
         elif what == 'progress':
             def fake():
                 for k in range(1, 60):

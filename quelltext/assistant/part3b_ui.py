@@ -127,6 +127,9 @@ class Window(Adw.ApplicationWindow):
         self.stack.add_named(widget, name)
         if show:
             self.stack.set_visible_child_name(name)
+        elif old is not None and self.stack.get_visible_child() is old:
+            # die alte Ansicht ist gerade sichtbar: still austauschen, sonst bleibt das Fenster nach dem Entfernen leer
+            self.stack.set_visible_child_full(name, Gtk.StackTransitionType.NONE)
         if old:
             GLib.timeout_add(400, lambda: (self.stack.remove(old) if old.get_parent() else None, False)[1])
 
@@ -187,7 +190,8 @@ class Window(Adw.ApplicationWindow):
             if name == 'steps':
                 self.show_steps(self.tab, show=False)
             test = os.environ.get('FEDER_ASSISTANT_SHOT')
-            if test:
+            if test and not getattr(self, '_jumped', False):
+                self._jumped = True
                 GLib.timeout_add(300, lambda: (self.test_jump(test), False)[1])
         self.bg(work, done)
 
