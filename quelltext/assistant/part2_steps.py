@@ -536,6 +536,9 @@ def build_steps():
     return S
 
 
+# Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
+WAITS_FOR = {'tresor': 'Cloud'}
+
 CATS = ['System', 'Anmeldung', 'Anwendungen', 'Cloud', 'Aussehen']
 
 # Anleitungen für die Schritte, die du selbst machst (Einstellungen öffnen, dann „Erledigt“)

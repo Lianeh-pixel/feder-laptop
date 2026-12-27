@@ -334,7 +334,12 @@ class Window(Adw.ApplicationWindow):
         elif s.status == 'passt-nicht':
             right.append(label('Passt nicht', 'muted'))
         elif s.status == 'wartet':
-            right.append(label('Wartet', 'muted'))
+            # wartet auf einen anderen Schritt: „Starten“ führt zum Reiter, wo der fehlende Schritt steht
+            b = Gtk.Button(label='Starten', tooltip_text=s.explain)
+            b.add_css_class('pill')
+            b.add_css_class('start')
+            b.connect('clicked', lambda *_: self.show_steps(WAITS_FOR.get(s.id, s.cat)))
+            right.append(b)
         elif s.kind in 'AL':
             b = Gtk.Button(label='Ausführen')
             b.add_css_class('pill')
