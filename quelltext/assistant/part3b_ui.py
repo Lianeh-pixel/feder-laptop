@@ -644,7 +644,7 @@ class Window(Adw.ApplicationWindow):
     def start_assist(self, s):
         {'tastatur': self.a_keyboard, 'wecken': self.a_wake, 'finger': self.a_finger, 'gesicht': self.a_face,
          'bitwarden': self.a_bitwarden, 'cloud': self.a_cloud, 'mauszeiger': self.a_cursor,
-         'verschluesseln': self.a_encrypt, 'wiederherstellung': self.a_recovery, 'autostart': self.a_autostart}.get(s.assist, lambda: self.a_manual(s))()
+         'verschluesseln': self.a_encrypt, 'wiederherstellung': self.a_recovery, 'autostart': self.a_autostart, 'diashow': self.a_diashow}.get(s.assist, lambda: self.a_manual(s))()
 
     def assist_page(self, glyph, color, tag, title, sub='', ring_steps=None, back='steps'):
         p = Page(self, back=back)
@@ -815,6 +815,69 @@ class Window(Adw.ApplicationWindow):
             s.check()
             self.go('steps')
         p.buttons(button('Fertig', 'main', done, 236))
+        self.put('assist', p)
+
+    INTERVALS = [('5 Min.', 300), ('15 Min.', 900), ('1 Stunde', 3600), ('1 Tag', 86400)]
+
+    def a_diashow(self):
+        s = self.step('diashow')
+        old = STATE.get('wahl', {}).get('diashow', {})
+        sel = {'folder': old.get('ordner') if old.get('ordner') and os.path.isdir(old['ordner']) else None,
+               'secs': old.get('sekunden', 900)}
+        p = self.assist_page('image', PETROL, 'Diashow', 'Wechselnde Hintergrundbilder',
+                             'Wähl einen Ordner mit Bildern. Sie werden auf den Laptop kopiert, so klappt es auch ohne Cloud.')
+        row = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER, margin_top=30)
+        info = label('', 'row-name')
+        row.append(info)
+        pick_btn = Gtk.Button(label='Ordner wählen')
+        pick_btn.add_css_class('openlink')
+        row.append(pick_btn)
+        p.body.append(row)
+        chips = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER, margin_top=10)
+        wl = label('Wechseln alle', 'sub', center=True)
+        wl.set_margin_top(26)
+        p.body.append(wl)
+        p.body.append(chips)
+        cards = []
+
+        def refresh():
+            f = sel['folder']
+            n = len(diashow_pictures(f)) if f else 0
+            info.set_label(f'{os.path.basename(f)} · {n} Bilder' if f else 'Noch kein Ordner gewählt')
+            go_btn.set_sensitive(n >= 2)
+            for c, (_, secs) in zip(cards, self.INTERVALS):
+                (c.add_css_class if secs == sel['secs'] else c.remove_css_class)('sel')
+
+        for text, secs in self.INTERVALS:
+            b = Gtk.Button(label=text)
+            b.add_css_class('card')
+            b.set_size_request(130, 52)
+            b.connect('clicked', lambda _b, v=secs: (sel.update(secs=v), refresh()))
+            cards.append(b)
+            chips.append(b)
+
+        def choose(*_):
+            dlg = Gtk.FileDialog(title='Ordner mit Bildern wählen')
+            start_dir = sel['folder'] or GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or HOME
+            dlg.set_initial_folder(Gio.File.new_for_path(start_dir))
+
+            def got(d, res):
+                try:
+                    f = d.select_folder_finish(res)
+                except GLib.Error:
+                    return
+                if f and f.get_path():
+                    sel['folder'] = f.get_path()
+                    refresh()
+            dlg.select_folder(self, None, got)
+        pick_btn.connect('clicked', choose)
+
+        def go():
+            s._jobs = lambda: diashow_jobs(sel['folder'], sel['secs'])
+            self.run_steps([s])
+        go_btn = button('Starten', 'main', go, 236)
+        p.buttons(button('Abbrechen', 'second', lambda: self.go('steps'), 236), go_btn)
+        refresh()
         self.put('assist', p)
 
     def a_recovery(self):

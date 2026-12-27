@@ -93,6 +93,7 @@ GLYPHS = {
     'database': '<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8V6M5 12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8"/>',
     'key': '<circle cx="8" cy="15.5" r="3.6"/><path d="M10.6 12.9L18.5 5M15.6 7.9l2.2 2.2"/>',
     'camera': '<path d="M4 8.6A1.6 1.6 0 0 1 5.6 7h2.2L9.4 5h5.2l1.6 2h2.2A1.6 1.6 0 0 1 20 8.6v8.8a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 17.4z"/><circle cx="12" cy="12.8" r="3.4"/>',
+    'image': '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4"/>',
     'cloud': '<path d="M7.5 18.5h9.5a4 4 0 0 0 .6-7.95A5.8 5.8 0 0 0 6.6 10.6 4 4 0 0 0 7.5 18.5z"/>',
     'monitor': '<rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M12 16v3.5M8.5 19.5h7"/>',
     'battery': '<rect x="3" y="7.5" width="16" height="9" rx="2"/><path d="M21 11v2"/>',

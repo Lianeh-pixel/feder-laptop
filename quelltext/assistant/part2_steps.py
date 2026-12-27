@@ -259,6 +259,85 @@ def job_dock_badges():
         return True, ''
     return [Job('user', 'Zahlen an den App-Symbolen werden ausgeblendet', work)]
 
+
+# --- Diashow als Hintergrund (GNOME-eigene Hintergrund-XML, Bilder werden lokal kopiert,
+#     damit sie auch da sind, wenn die Cloud beim Anmelden noch nicht verbunden ist)
+DIASHOW_DIR = os.path.join(HOME, '.local', 'share', 'backgrounds', 'feder-diashow')
+DIASHOW_XML = os.path.join(DIASHOW_DIR, 'diashow.xml')
+DIASHOW_VORHER = os.path.join(DIASHOW_DIR, 'vorher.json')
+BG = 'org.gnome.desktop.background'
+PIC_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.jxl', '.avif')
+
+
+def diashow_pictures(folder):
+    try:
+        return sorted(os.path.join(folder, f) for f in os.listdir(folder)
+                      if f.lower().endswith(PIC_EXT) and not f.startswith('.') and os.path.isfile(os.path.join(folder, f)))
+    except OSError:
+        return []
+
+
+def chk_diashow():
+    return 'ok' if 'feder-diashow' in (gget(BG, 'picture-uri') or '') and os.path.exists(DIASHOW_XML) else 'offen'
+
+
+def diashow_jobs(folder, seconds):
+    def work():
+        pics = diashow_pictures(folder)
+        if len(pics) < 2:
+            return False, 'Im Ordner sind weniger als zwei Bilder'
+        os.makedirs(DIASHOW_DIR, exist_ok=True)
+        if not os.path.exists(DIASHOW_VORHER):
+            json.dump({k: gget(BG, k) for k in ('picture-uri', 'picture-uri-dark', 'picture-options')},
+                      open(DIASHOW_VORHER, 'w', encoding='utf-8'))
+        for f in os.listdir(DIASHOW_DIR):  # alte Bilder weg
+            if f.lower().endswith(PIC_EXT):
+                os.remove(os.path.join(DIASHOW_DIR, f))
+        local = []
+        for i, src in enumerate(pics, 1):
+            if CANCEL[0]:
+                return False, 'Abgebrochen'
+            dst = os.path.join(DIASHOW_DIR, f'{i:03d}{os.path.splitext(src)[1].lower()}')
+            shutil.copyfile(src, dst)
+            local.append(dst)
+            if LINE_SINK[0]:
+                LINE_SINK[0](f'[{i}/{len(pics)}] {os.path.basename(src)}')
+        from xml.sax.saxutils import escape
+        parts = ['<background>', '  <starttime><year>2026</year><month>1</month><day>1</day>'
+                 '<hour>0</hour><minute>0</minute><second>0</second></starttime>']
+        for i, f in enumerate(local):
+            nxt = local[(i + 1) % len(local)]
+            parts.append(f'  <static><duration>{seconds}.0</duration><file>{escape(f)}</file></static>')
+            parts.append(f'  <transition><duration>2.0</duration><from>{escape(f)}</from><to>{escape(nxt)}</to></transition>')
+        parts.append('</background>')
+        tmp = DIASHOW_XML + '.neu'
+        open(tmp, 'w', encoding='utf-8').write('\n'.join(parts) + '\n')
+        os.replace(tmp, DIASHOW_XML)
+        uri = 'file://' + DIASHOW_XML
+        gset(BG, 'picture-uri', f"'{uri}'")
+        gset(BG, 'picture-uri-dark', f"'{uri}'")
+        gset(BG, 'picture-options', "'zoom'")
+        STATE.setdefault('wahl', {})['diashow'] = {'ordner': folder, 'sekunden': seconds}
+        save_state(STATE)
+        return True, f'{len(local)} Bilder'
+    return [Job('user', 'Diashow wird eingerichtet', work)]
+
+
+def diashow_undo():
+    def work():
+        try:
+            old = json.load(open(DIASHOW_VORHER, encoding='utf-8'))
+        except (OSError, ValueError):
+            old = {}
+        for k in ('picture-uri', 'picture-uri-dark', 'picture-options'):
+            if old.get(k):
+                gset(BG, k, f"'{old[k]}'")
+            else:
+                run(['gsettings', 'reset', BG, k], 10)
+        shutil.rmtree(DIASHOW_DIR, ignore_errors=True)
+        return True, ''
+    return [Job('user', 'Vorheriger Hintergrund kommt zurück', work)]
+
 # --- einzelne Prüfungen
 
 def chk_updates():
@@ -707,6 +786,11 @@ def build_steps():
              chk_encrypt, assist='verschluesseln'))
     # Aussehen
     add(manual_step('hintergrund', 'Hintergrund und Akzentfarbe', 'Du suchst ein Hintergrundbild und eine Akzentfarbe aus.', chk_accent))
+    st = Step('diashow', 'Aussehen', 'Diashow als Hintergrund', 'S',
+              'Du wählst einen Ordner mit Bildern und wie oft der Hintergrund wechselt. Die Bilder werden kopiert, so klappt es auch, wenn die Cloud noch nicht verbunden ist.',
+              chk_diashow, assist='diashow')
+    st.undo = diashow_undo
+    add(st)
     add(Step('mauszeiger', 'Aussehen', 'Mauszeiger', 'S', 'Du wählst einen deiner Mauszeiger oder suchst einen neuen, und er wird eingebunden.',
              chk_cursor, assist='mauszeiger'))
     add(Step('papirus', 'Aussehen', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus))
@@ -765,7 +849,7 @@ TEST_STATUS = {
     'wecken': 'testen', 'finger': 'ok', 'gesicht': 'ok', 'bitwarden': 'ok', 'brave': 'ok', 'claude': 'ok',
     'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
-    'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
+    'hintergrund': 'offen', 'diashow': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen',
     'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
