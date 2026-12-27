@@ -384,6 +384,7 @@ def autostart_set(src, dst, on):
         shutil.copy(src, dst)
     kf = GLib.KeyFile()
     kf.load_from_file(dst, GLib.KeyFileFlags.KEEP_COMMENTS | GLib.KeyFileFlags.KEEP_TRANSLATIONS)
+    kf.set_string('Desktop Entry', 'X-Feder-Autostart', 'true')  # wie Control 1.5.0
     kf.set_string('Desktop Entry', 'X-GNOME-Autostart-enabled', 'true' if on else 'false')
     if on:
         try:
