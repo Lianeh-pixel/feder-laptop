@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.0.39'
+VERSION = '1.0.40'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -415,7 +415,15 @@ def ext_enabled(uuid):
         return False
     # Sprachunabhängig: Liste der eingeschalteten Erweiterungen (die Info-Ausgabe ist übersetzt)
     code, out = run(['env', 'LC_ALL=C', 'gnome-extensions', 'list', '--enabled'], 10)
-    return code == 0 and uuid in out.split()
+    return code == 0 and uuid in out.split() and not ext_error(uuid)
+
+
+def ext_error(uuid):
+    """Eingeschaltet, aber hängt (z. B. nach unsauberem Aus- und Einschalten): hilft nur Ab- und Anmelden."""
+    if TEST:
+        return False
+    code, out = run(['env', 'LC_ALL=C', 'gnome-extensions', 'info', uuid], 10)
+    return code == 0 and re.search(r'State:\s*ERROR', out) is not None
 
 
 def ext_available(uuid):
@@ -434,6 +442,12 @@ def ext_available(uuid):
 def ext_install(uuid):
     """Über GNOME selbst installieren: GNOME fragt einmal nach, danach läuft sie sofort, ohne Neuanmeldung.
     Klappt der Weg über GNOME nicht, wird die Erweiterung direkt von extensions.gnome.org geladen."""
+    if ext_installed(uuid):
+        # schon da: nur einschalten, nie neu installieren
+        if ext_error(uuid):
+            return False, 'Die Erweiterung hängt. Bitte einmal ab- und wieder anmelden.'
+        run(['gnome-extensions', 'enable', uuid], 10)
+        return (True, '') if ext_enabled(uuid) else (False, 'ließ sich nicht einschalten, bitte einmal ab- und wieder anmelden')
     # Direkt bei GNOME Shell fragen (der Zwischendienst org.gnome.Shell.Extensions beendet sich manchmal mittendrin)
     out = ''
     for dest, path in (('org.gnome.Shell', '/org/gnome/Shell'),

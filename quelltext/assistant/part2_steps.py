@@ -86,7 +86,7 @@ def ext_step(sid, name, uuid, explain):
 
     def jobs():
         def work():
-            if not ext_available(uuid):
+            if not ext_installed(uuid) and not ext_available(uuid):
                 mark('ext-passt-nicht:' + uuid)
                 return False, f'{name} passt nicht zu deiner GNOME-Version'
             ok, msg = ext_install(uuid)
@@ -441,10 +441,6 @@ def uebersicht_jobs():
             code, out = run(['dconf', 'write', BMS + k, val], 10)
             if code != 0:
                 return False, out.strip()[-200:]
-        # neu laden, damit Blur my Shell die Pipeline sicher übernimmt
-        run(['gnome-extensions', 'disable', BMS_UUID], 10)
-        time.sleep(2)
-        run(['gnome-extensions', 'enable', BMS_UUID], 10)
         mark('uebersicht-fassung', UEBERSICHT_FASSUNG)
         return True, ''
     return [Job('user', 'Blur my Shell wird installiert', install),
@@ -520,7 +516,7 @@ def dockfarbe_undo():
 
 
 # --- Dock immer ausblenden: kommt nur, wenn die Maus an den unteren Rand geht
-DOCKHIDE_KEYS = {'intellihide': 'false', 'autohide': 'true', 'dock-fixed': 'false'}
+DOCKHIDE_KEYS = {'intellihide': 'false', 'autohide': 'true', 'dock-fixed': 'false', 'require-pressure-to-show': 'false'}
 DOCKHIDE_STAND = os.path.join(STATE_DIR, 'dock-ausblenden-vorher.json')
 D2D_PATH = '/org/gnome/shell/extensions/dash-to-dock/'
 
@@ -530,7 +526,8 @@ def chk_dockhide():
         return 'wartet'
     vals = {k: run(['dconf', 'read', D2D_PATH + k], 10)[1].strip() for k in DOCKHIDE_KEYS}
     # leer = Standardwert (autohide an, dock-fixed aus, intellihide an)
-    ok = vals['intellihide'] == 'false' and vals['autohide'] != 'false' and vals['dock-fixed'] != 'true'
+    ok = (vals['intellihide'] == 'false' and vals['autohide'] != 'false' and vals['dock-fixed'] != 'true'
+          and vals['require-pressure-to-show'] == 'false')
     return 'ok' if ok else 'offen'
 
 
@@ -542,10 +539,9 @@ def dockhide_jobs():
                       open(DOCKHIDE_STAND, 'w'))
         for k, v in DOCKHIDE_KEYS.items():
             run(['dconf', 'write', D2D_PATH + k, v], 10)
-        # einmal aus- und einschalten, damit das Dock die Einstellung sicher übernimmt
-        run(['gnome-extensions', 'disable', DOCK_UUID], 10)
-        time.sleep(2)
-        run(['gnome-extensions', 'enable', DOCK_UUID], 10)
+        # Dash to Dock übernimmt die Werte sofort; nie aus- und einschalten (führt sonst leicht zu „ERROR“)
+        if ext_error(DOCK_UUID):
+            return True, 'Eingestellt. Dash to Dock hängt gerade, bitte einmal ab- und wieder anmelden.'
         return True, ''
     return [Job('user', 'Dock wird auf Ausblenden gestellt', work)]
 
@@ -567,6 +563,23 @@ def dockhide_undo():
             pass
         return True, ''
     return [Job('user', 'Dock wie vorher', work)]
+
+
+# --- Dock auf allen Bildschirmen (Dash to Dock multi-monitor)
+def chk_dockmulti():
+    if not ext_installed(DOCK_UUID):
+        return 'wartet'
+    return 'ok' if run(['dconf', 'read', D2D_PATH + 'multi-monitor'], 10)[1].strip() == 'true' else 'offen'
+
+
+def dockmulti_jobs(on=True):
+    def work():
+        if on:
+            run(['dconf', 'write', D2D_PATH + 'multi-monitor', 'true'], 10)
+        else:
+            run(['dconf', 'reset', D2D_PATH + 'multi-monitor'], 10)
+        return True, ''
+    return [Job('user', 'Dock auf allen Bildschirmen' if on else 'Dock nur auf dem Hauptbildschirm', work)]
 
 # --- einzelne Prüfungen
 
@@ -1026,9 +1039,13 @@ def build_steps():
     add(Step('papirus', 'Aussehen', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus))
     add(ext_step('dock', 'Dash to Dock', 'dash-to-dock@micxgx.gmail.com', 'Zeigt die Apps dauerhaft in einem Dock.'))
     st = Step('dockhide', 'Aussehen', 'Dock immer ausblenden', 'A',
-              'Das Dock ist versteckt und kommt nur, wenn du mit der Maus an den unteren Rand gehst.',
+              'Das Dock ist versteckt und kommt sofort, wenn du mit der Maus den unteren Rand berührst.',
               chk_dockhide, dockhide_jobs)
     st.undo = dockhide_undo
+    add(st)
+    st = Step('dockmulti', 'Aussehen', 'Dock auf allen Bildschirmen', 'A',
+              'Zeigt das Dock auf jedem Monitor, nicht nur auf dem Hauptbildschirm.', chk_dockmulti, dockmulti_jobs, optional=True)
+    st.undo = lambda: dockmulti_jobs(False)
     add(st)
     st = Step('dockfarbe', 'Aussehen', 'Dock passend zum Bild', 'A',
               'Bei hellem Hintergrundbild wird das Dock weiß durchscheinend, bei dunklem bleibt es, wie es ist. Wechselt auch mit der Diashow.',
@@ -1064,7 +1081,7 @@ def build_steps():
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
 # Erledigte Schritte, die man später noch anpassen möchte: zeigen „Ändern“ statt nur einen Haken
 CHANGEABLE = {'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild', 'anmeldebild'}
-WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Anwendungen', 'dockzahlen': 'Aussehen', 'dockfarbe': 'Aussehen', 'dockhide': 'Aussehen'}
+WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Anwendungen', 'dockzahlen': 'Aussehen', 'dockfarbe': 'Aussehen', 'dockhide': 'Aussehen', 'dockmulti': 'Aussehen'}
 
 CATS = ['System', 'Anmeldung', 'Anwendungen', 'Cloud', 'Aussehen']
 

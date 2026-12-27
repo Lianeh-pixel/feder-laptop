@@ -22,9 +22,12 @@ HELL = {D2D + 'custom-background-color': 'true', D2D + 'background-color': "'#FF
 
 DOCK_UUID = 'dash-to-dock@micxgx.gmail.com'
 CSS_START, CSS_END = '/* feder-hell: Assistant, helles Dock */', '/* /feder-hell */'
+# Gilt immer (hell und dunkel): weißes Raster auf dunklem Plättchen, grauer Trennstrich.
+# So muss Dash to Dock beim Farbwechsel nie neu geladen werden; wirkt ab dem nächsten Anmelden.
 CSS = (CSS_START + '\n'
-       '#dashtodockContainer .show-apps StIcon, #dashtodockContainer .show-apps .overview-icon { color: #2E3A3C; }\n'
-       '#dashtodockContainer .dash-separator { background-color: rgba(46, 58, 60, 0.35); }\n' + CSS_END + '\n')
+       '#dashtodockContainer .show-apps .overview-icon { background-color: rgba(46, 58, 60, 0.62); border-radius: 12px; }\n'
+       '#dashtodockContainer .show-apps:hover .overview-icon { background-color: rgba(46, 58, 60, 0.78); }\n'
+       '#dashtodockContainer .dash-separator { background-color: rgba(128, 128, 128, 0.6); }\n' + CSS_END + '\n')
 
 
 def stylesheet():
@@ -136,14 +139,13 @@ def anwenden(hell, alt):
     for k, v in (HELL if hell else alt).items():
         if read(k) != v:
             write(k, v)
-    if css_setzen(hell):
-        dock_neu_laden()
 
 
 def main():
     alt = vorher()
     if sys.argv[1:] == ['--zurueck']:
         anwenden(False, alt)
+        css_setzen(False)
         os.remove(STAND)
         return
     zuletzt = None
@@ -153,8 +155,7 @@ def main():
         if hell is not None and hell != zuletzt:
             anwenden(hell, alt)
             zuletzt = hell
-        elif zuletzt and css_setzen(True):  # z. B. nach einem Update von Dash to Dock wieder eintragen
-            dock_neu_laden()
+        css_setzen(True)  # bleibt drin, auch nach einem Update von Dash to Dock (wirkt ab dem nächsten Anmelden)
         time.sleep(60)
 
 
