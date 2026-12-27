@@ -343,6 +343,60 @@ def job_batpct():
                 lambda: (gset('org.gnome.desktop.interface', 'show-battery-percentage', 'true'), ''))]
 
 
+# --- Apps beim Anmelden: gleiche Einträge in ~/.config/autostart wie Control (Bereich Autostart)
+AUTOSTART_DIR = os.path.join(HOME, '.config', 'autostart')
+AUTOSTART_APPS = [  # angezeigter Name, mögliche .desktop-Dateien
+    ('Bitwarden', ('com.bitwarden.desktop.desktop', 'bitwarden.desktop')),
+    ('Brave', ('com.brave.Browser.desktop', 'brave-browser.desktop')),
+    ('Claude', ('claude-desktop.desktop', 'Claude.desktop')),
+    ('Discord', ('com.discordapp.Discord.desktop', 'discord.desktop')),
+    ('Mission Center', ('io.missioncenter.MissionCenter.desktop',)),
+    ('Notes', ('io.github.lianehpixel.FederNote.desktop',)),
+    ('Office', ('feder-office.desktop', 'io.github.lianehpixel.FederOffice.desktop')),
+    ('Proton Mail', ('me.proton.Mail.desktop', 'proton-mail.desktop')),
+    ('Steam', ('com.valvesoftware.Steam.desktop', 'steam.desktop')),
+]
+APP_DIRS = [os.path.join(HOME, '.local/share/applications'), os.path.join(HOME, '.local/share/flatpak/exports/share/applications'),
+            '/var/lib/flatpak/exports/share/applications', '/usr/local/share/applications', '/usr/share/applications']
+
+
+def autostart_candidates():
+    """Installierte Apps aus der Liste: (Name, Quell-.desktop, Ziel in autostart, an?)."""
+    out = []
+    for name, ids in AUTOSTART_APPS:
+        src = next((os.path.join(d, i) for i in ids for d in APP_DIRS if os.path.exists(os.path.join(d, i))), None)
+        if not src:
+            continue
+        dst = os.path.join(AUTOSTART_DIR, os.path.basename(src))
+        on = False
+        if os.path.exists(dst):
+            txt = read(dst) or ''
+            on = 'Hidden=true' not in txt and 'X-GNOME-Autostart-enabled=false' not in txt
+        out.append((name, src, dst, on))
+    return out
+
+
+def autostart_set(src, dst, on):
+    os.makedirs(AUTOSTART_DIR, exist_ok=True)
+    if not os.path.exists(dst):
+        if not on:
+            return
+        shutil.copy(src, dst)
+    kf = GLib.KeyFile()
+    kf.load_from_file(dst, GLib.KeyFileFlags.KEEP_COMMENTS | GLib.KeyFileFlags.KEEP_TRANSLATIONS)
+    kf.set_string('Desktop Entry', 'X-GNOME-Autostart-enabled', 'true' if on else 'false')
+    if on:
+        try:
+            kf.remove_key('Desktop Entry', 'Hidden')
+        except GLib.Error:
+            pass
+    kf.save_to_file(dst)
+
+
+def chk_autostart():
+    return 'ok' if marked('autostart') else 'offen'
+
+
 def claude_job():
     def w():
         f = download('https://github.com/ajithakdev/claude-desktop-rpm/releases/latest/download/claude-desktop-rpm.sh',
@@ -382,6 +436,9 @@ def build_steps():
     add(Step('aufnahme', 'System', 'Bildschirm aufnehmen', 'A',
              'Strg + Druck startet eine Bildschirmaufnahme als Video, den Bereich ziehst du mit der Maus auf.',
              chk_recording, job_recording))
+    add(Step('autostart', 'System', 'Apps beim Anmelden', 'S',
+             'Du wählst, welche Apps nach dem Anmelden von selbst starten. Ändern kannst du das später auch in Control.',
+             chk_autostart, assist='autostart'))
     add(Step('drucker', 'System', 'Drucker', 'S', 'Du verbindest deinen Drucker in Printer und druckst eine Testseite. Ohne Printer öffnen sich die Einstellungen.', chk_drucker,
              assist='manuell'))
     # nur Laptop
@@ -511,4 +568,4 @@ TEST_STATUS = {
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'burn': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
     'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
-    'akku': 'offen', 'aufnahme': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'drucker': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'autostart': 'offen', 'aufnahme': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'drucker': 'offen', 'printer': 'offen', 'tiling': 'offen'}

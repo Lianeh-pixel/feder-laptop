@@ -449,7 +449,7 @@ class Window(Adw.ApplicationWindow):
     def start_assist(self, s):
         {'tastatur': self.a_keyboard, 'wecken': self.a_wake, 'finger': self.a_finger, 'gesicht': self.a_face,
          'bitwarden': self.a_bitwarden, 'cloud': self.a_cloud, 'mauszeiger': self.a_cursor,
-         'verschluesseln': self.a_encrypt, 'wiederherstellung': self.a_recovery}.get(s.assist, lambda: self.a_manual(s))()
+         'verschluesseln': self.a_encrypt, 'wiederherstellung': self.a_recovery, 'autostart': self.a_autostart}.get(s.assist, lambda: self.a_manual(s))()
 
     def assist_page(self, glyph, color, tag, title, sub='', ring_steps=None, back='steps'):
         p = Page(self, back=back)
@@ -586,6 +586,36 @@ class Window(Adw.ApplicationWindow):
             self.run_steps([s], after=last)
         else:
             last()
+
+    def a_autostart(self):
+        s = self.step('autostart')
+        p = self.assist_page('power', PETROL, 'Apps beim Anmelden', 'Welche Apps sollen von selbst starten?')
+        cands = autostart_candidates()
+        if TEST and not cands:
+            cands = [(n, '', '', n in ('Bitwarden', 'Proton Mail')) for n, _ in AUTOSTART_APPS[:6]]
+        grid = Gtk.Grid(column_spacing=64, row_spacing=14, halign=Gtk.Align.CENTER)
+        grid.set_margin_top(28)
+        if not cands:
+            grid.attach(label('Noch keine passenden Apps installiert', 'sub', center=True), 0, 0, 1, 1)
+        for i, (name, src, dst, on) in enumerate(cands):
+            box = Gtk.Box(spacing=16)
+            l = label(name, 'row-name')
+            l.set_hexpand(True)
+            l.set_size_request(170, -1)
+            sw = Gtk.Switch(active=on, valign=Gtk.Align.CENTER)
+            if src:
+                sw.connect('notify::active', lambda w, _p, a=src, b=dst: autostart_set(a, b, w.get_active()))
+            box.append(l)
+            box.append(sw)
+            grid.attach(box, i % 2, i // 2, 1, 1)
+        p.body.append(grid)
+
+        def done():
+            mark('autostart')
+            s.check()
+            self.go('steps')
+        p.buttons(button('Fertig', 'main', done, 236))
+        self.put('assist', p)
 
     def a_recovery(self):
         """LUKS-Wiederherstellungsschlüssel: entsteht nur im Terminal, Assistant sieht und speichert ihn nie."""
