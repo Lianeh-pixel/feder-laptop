@@ -191,13 +191,21 @@ def chk_finger():
     return 'ok' if re.search(r'-\s*#\d|finger', out.split('Fingerprints for user')[-1] if 'Fingerprints' in out else '') else 'offen'
 
 
+def face_models():
+    return any(os.path.exists(os.path.join(d, USER + '.dat')) for d in
+               ('/etc/howdy/models', '/usr/lib64/security/howdy/models', '/usr/lib/security/howdy/models', '/var/lib/howdy/models'))
+
+
+def howdy_dark_ok():
+    """dark_threshold mindestens 90 (sonst meldet Howdy bei wenig Licht oft „image too dark“)."""
+    m = re.search(r'^\s*dark_threshold\s*=\s*(\d+)', read('/etc/howdy/config.ini'), re.M)
+    return not m or int(m.group(1)) >= 90
+
+
 def chk_face():
-    if not rpm_ok('howdy'):
+    if not rpm_ok('howdy') or not face_models():
         return 'offen'
-    for d in ('/etc/howdy/models', '/usr/lib64/security/howdy/models', '/usr/lib/security/howdy/models', '/var/lib/howdy/models'):
-        if os.path.exists(os.path.join(d, USER + '.dat')):
-            return 'ok'
-    return 'offen'
+    return 'ok' if howdy_dark_ok() else 'offen'
 
 
 def chk_bitwarden():

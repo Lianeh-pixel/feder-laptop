@@ -611,6 +611,11 @@ class Window(Adw.ApplicationWindow):
         self.put('assist', p)
 
     def a_face(self):
+        if rpm_ok('howdy') and face_models() and not howdy_dark_ok():
+            s = self.step('gesicht')
+            s._jobs = lambda: [Job('root', 'Gesicht klappt auch bei wenig Licht', ['howdy-dark'])]
+            self.run_steps([s])
+            return
         p = self.assist_page('face', GREEN, 'Anmeldung', 'Gesicht einrichten',
                              'Das übernimmt FaceID mit seinem eigenen Assistenten.' +
                              ('' if has('faceid') or os.path.exists(os.path.join(HOME, '.local/bin/faceid')) else

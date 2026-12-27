@@ -66,6 +66,13 @@ POL
       rpm -q dnf-plugins-core >/dev/null 2>&1 || dnf -y install dnf-plugins-core
       [ -f /etc/yum.repos.d/brave-browser.repo ] || dnf config-manager addrepo --from-repofile=https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo || return 1
       dnf -y install brave-browser ;;
+    howdy-dark)
+      # Howdy: dunklere Kamerabilder zulassen (sonst oft „image too dark“)
+      f=/etc/howdy/config.ini
+      [ -f "$f" ] || { echo "Howdy ist nicht eingerichtet"; return 1; }
+      if command -v howdy >/dev/null; then howdy set dark_threshold 90 || return 1
+      else sed -i 's/^\s*dark_threshold\s*=.*/dark_threshold = 90/' "$f"; fi
+      grep -E '^\s*dark_threshold' "$f" ;;
     *)
       echo "Unbekannte Aufgabe: $1"; return 2 ;;
   esac
