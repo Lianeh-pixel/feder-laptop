@@ -439,7 +439,7 @@ class Window(Adw.ApplicationWindow):
             b.connect('clicked', lambda *_: self.show_steps(WAITS_FOR.get(s.id, s.cat)))
             right.append(b)
         elif s.kind in 'AL':
-            b = Gtk.Button(label='Ausführen')
+            b = Gtk.Button(label='Aktualisieren' if getattr(s, 'update', False) else 'Ausführen')
             b.add_css_class('pill')
             b.connect('clicked', lambda *_: self.run_steps([s]))
             right.append(b)

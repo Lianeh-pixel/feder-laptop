@@ -26,6 +26,9 @@ class Step:
         except Exception as e:  # eine kaputte Prüfung soll die App nicht aufhalten
             log(f'Prüfung {self.id}: {e}')
             s = 'offen'
+        self.update = s == 'update'  # installiert, aber es gibt eine neuere Fassung
+        if self.update:
+            s = 'offen'
         if s == 'offen' and self.optional:
             s = 'opt'
         self.status = s
@@ -581,6 +584,65 @@ def dockmulti_jobs(on=True):
         return True, ''
     return [Job('user', 'Dock auf allen Bildschirmen' if on else 'Dock nur auf dem Hauptbildschirm', work)]
 
+
+# --- Obere Leiste ausblenden (Hide Top Bar): versteckt, kommt, wenn die Maus oben an den Rand geht
+HTB_UUID = 'hidetopbar@mathieu.bidon.ca'
+HTB_PATH = '/org/gnome/shell/extensions/hidetopbar/'
+HTB_KEYS = {'mouse-sensitive': 'true', 'enable-intellihide': 'false'}
+HTB_STAND = os.path.join(STATE_DIR, 'leiste-vorher.json')
+
+
+def chk_leiste():
+    if not ext_enabled(HTB_UUID):
+        return 'passt-nicht' if marked('ext-passt-nicht:' + HTB_UUID) else 'offen'
+    vals = {k: run(['dconf', 'read', HTB_PATH + k], 10)[1].strip() for k in HTB_KEYS}
+    return 'ok' if all(vals[k] == v for k, v in HTB_KEYS.items()) else 'offen'
+
+
+def leiste_jobs():
+    def install():
+        if ext_enabled(HTB_UUID):
+            return True, ''
+        if not ext_installed(HTB_UUID) and not ext_available(HTB_UUID):
+            mark('ext-passt-nicht:' + HTB_UUID)
+            return False, 'Hide Top Bar passt nicht zu deiner GNOME-Version'
+        had = ext_installed(HTB_UUID)
+        ok, msg = ext_install(HTB_UUID)
+        if ok and not had:
+            mark('htb-von-assistant')
+        return ok, msg
+
+    def configure():
+        if not os.path.exists(HTB_STAND):
+            os.makedirs(STATE_DIR, exist_ok=True)
+            json.dump({k: run(['dconf', 'read', HTB_PATH + k], 10)[1].strip() for k in HTB_KEYS}, open(HTB_STAND, 'w'))
+        for k, v in HTB_KEYS.items():
+            run(['dconf', 'write', HTB_PATH + k, v], 10)
+        return True, ''
+    return [Job('user', 'Hide Top Bar wird eingeschaltet', install), Job('user', 'Obere Leiste wird auf Ausblenden gestellt', configure)]
+
+
+def leiste_undo():
+    def work():
+        try:
+            old = json.load(open(HTB_STAND))
+        except (OSError, ValueError):
+            old = {}
+        for k in HTB_KEYS:
+            if old.get(k):
+                run(['dconf', 'write', HTB_PATH + k, old[k]], 10)
+            else:
+                run(['dconf', 'reset', HTB_PATH + k], 10)
+        if marked('htb-von-assistant'):
+            run(['gnome-extensions', 'uninstall', HTB_UUID], 20)
+            mark('htb-von-assistant', False)
+        try:
+            os.remove(HTB_STAND)
+        except OSError:
+            pass
+        return True, ''
+    return [Job('user', 'Obere Leiste wie vorher', work)]
+
 # --- einzelne Prüfungen
 
 def chk_updates():
@@ -929,12 +991,35 @@ def claude_job():
             Job('user', 'Claude wird installiert', w)]
 
 
+FILES_VERSION = os.path.join(HOME, 'Feder-Files', 'version')
+FILES_PATTERN = r'^files-([0-9.]+)-installieren\.sh$'
+
+
+def chk_files():
+    if not (rpm_ok('feder-files') or has('feder-files')):
+        return 'offen'
+    try:
+        mine = open(FILES_VERSION).read().strip()
+    except OSError:
+        mine = ''  # ältere Fassung ohne Versionsdatei
+    n = newest(APPS_REPO, 'dist', FILES_PATTERN)
+    if n and (not mine or ver_tuple(n[0]) > ver_tuple(mine)):
+        return 'update'
+    return 'ok'
+
+
 def files_job():
-    # Files wird lokal aus dem Fedora-Dateimanager gebaut, das dauert einige Minuten
+    # neueste Fassung aus GitHub (baut Files aus dem Fedora-Dateimanager, dauert einige Minuten);
+    # nur wenn dort nichts zu finden ist, das alte Skript in ~/Feder-Files
+    n = None
+    try:
+        n = newest(APPS_REPO, 'dist', FILES_PATTERN)
+    except Exception as e:
+        log(f'Files auf GitHub: {e}')
     local = os.path.join(HOME, 'Feder-Files', 'feder-files-installieren.sh')
-    if os.path.exists(local):
+    if not n and os.path.exists(local):
         return [Job('term', 'Files wird gebaut', lambda: f'bash "{local}"')]
-    return feder_term_job('Files', r'^files-([0-9.]+)-installieren\.sh$')
+    return feder_term_job('Files', FILES_PATTERN)
 
 
 def open_flatpak(app_id):
@@ -1000,7 +1085,7 @@ def build_steps():
              open_cmd=['feder-editor']))
     add(Step('faceid', A, 'Feder FaceID', 'L', 'Gesichtserkennung einrichten und testen.', chk_cmd('faceid'),
              lambda: feder_term_job('FaceID', r'^faceid-([0-9.]+)-installieren\.sh$'), open_cmd=['faceid']))
-    add(Step('files', A, 'Feder Files', 'L', 'Dateien mit deinen Ordnerbildern in der Leiste.', chk_app(None, ('feder-files',)),
+    add(Step('files', A, 'Feder Files', 'L', 'Dateien mit deinen Ordnerbildern in der Leiste.', chk_files,
              files_job, open_cmd=['feder-files']))
     add(Step('notes', A, 'Feder Notes', 'L', 'Aufgaben und Notizen, abgeglichen mit dem Handy.', chk_app(None, ('feder-note', 'feder-pad')),
              lambda: feder_rpm_job('Notes', r'^feder-note-([0-9.]+)-\d+\.fc\d+\.noarch\.rpm$', 'dist', APPS_REPO),
@@ -1042,6 +1127,11 @@ def build_steps():
               'Das Dock ist versteckt und kommt sofort, wenn du mit der Maus den unteren Rand berührst.',
               chk_dockhide, dockhide_jobs)
     st.undo = dockhide_undo
+    add(st)
+    st = Step('leiste', 'Aussehen', 'Obere Leiste ausblenden', 'A',
+              'Die Leiste oben ist versteckt wie das Dock und kommt, wenn du die Maus oben an den Rand schiebst.',
+              chk_leiste, leiste_jobs)
+    st.undo = leiste_undo
     add(st)
     st = Step('dockmulti', 'Aussehen', 'Dock auf allen Bildschirmen', 'A',
               'Zeigt das Dock auf jedem Monitor, nicht nur auf dem Hauptbildschirm.', chk_dockmulti, dockmulti_jobs, optional=True)
@@ -1115,4 +1205,4 @@ TEST_STATUS = {
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen',
-    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
