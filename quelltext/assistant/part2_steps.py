@@ -520,8 +520,6 @@ def build_steps():
     add(ext_step('ecken', 'Runde Fensterecken', 'rounded-window-corners@fxgn', 'Gibt allen Fenstern runde Ecken.'))
     add(ext_step('perfection', 'Just Perfection', 'just-perfection-desktop@just-perfection',
                  'Blendet Teile der Oberfläche aus, die du nicht brauchst.'))
-    add(ext_step('burn', 'Burn My Windows', 'burn-my-windows@schneegans.github.com',
-                 'Animationen beim Öffnen und Schließen, nur wenn es zu deiner GNOME-Version passt.'))
     add(ext_step('quick', 'Quick Settings Tweaks', 'quick-settings-tweaks@qwreey',
                  'Mehr Ordnung im Schnellmenü oben rechts, nur wenn es passt.'))
     add(ext_step('tiling', 'Tiling Shell', 'tilingshell@ferrarodomenico.com',
@@ -575,6 +573,6 @@ TEST_STATUS = {
     'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
-    'perfection': 'offen', 'burn': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
+    'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
     'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
     'akku': 'offen', 'capture': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
