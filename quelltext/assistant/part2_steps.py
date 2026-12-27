@@ -130,6 +130,110 @@ def symbole_jobs(back=False):
         return True, missing[0] if missing else ''
     return [Job('user', 'Alte Symbole kommen zurück' if back else 'Eigene Symbole werden eingesetzt', work)]
 
+
+# --- Web-Apps über Brave (eigene Fenster mit eigenem Symbol)
+WEBAPPS = [  # (Kennung, Name, Adresse, Namen, an denen eine schon vorhandene Brave-App erkannt wird)
+    ('youtube', 'YouTube', 'https://www.youtube.com/', ('YouTube',)),
+    ('crunchyroll', 'Crunchyroll', 'https://www.crunchyroll.com/', ('Crunchyroll',)),
+    ('netflix', 'Netflix', 'https://www.netflix.com/', ('Netflix',)),
+    ('primevideo', 'Prime Video', 'https://www.primevideo.com/', ('Prime Video', 'Amazon Prime Video', 'Amazon Prime')),
+    ('googlemaps', 'Google Maps', 'https://www.google.com/maps', ('Google Maps',)),
+]
+WEBAPP_DIR = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'webapps')
+APPS_DIR = os.path.join(HOME, '.local', 'share', 'applications')
+
+
+def brave_cmd():
+    if has('brave-browser'):
+        return ['brave-browser']
+    if flatpak_ok('com.brave.Browser'):
+        return ['flatpak', 'run', 'com.brave.Browser']
+    return None
+
+
+def webapp_names():
+    """Namen aller Starter im eigenen Ordner (dort legt auch Brave seine Web-Apps ab)."""
+    names = set()
+    for f in glob.glob(os.path.join(APPS_DIR, '*.desktop')):
+        try:
+            for line in open(f, encoding='utf-8', errors='replace'):
+                if line.startswith('Name='):
+                    names.add(line[5:].strip())
+                    break
+        except OSError:
+            pass
+    return names
+
+
+def webapps_missing():
+    names = webapp_names()
+    return [w for w in WEBAPPS if not os.path.exists(os.path.join(APPS_DIR, f'feder-web-{w[0]}.desktop'))
+            and not names & set(w[3])]
+
+
+def chk_webapps():
+    if not webapps_missing():
+        return 'ok'
+    return 'offen' if brave_cmd() else 'wartet'
+
+
+def webapp_class(url):
+    """So nennt Brave das Fenster einer --app-Adresse (damit das Dock Fenster und Starter zusammenbringt)."""
+    u = urllib.parse.urlparse(url)
+    return 'brave-' + u.netloc + '_' + (u.path or '/').replace('/', '_') + '-Default'
+
+
+def webapps_job():
+    def work():
+        brave = brave_cmd()
+        if not brave:
+            return False, 'Brave fehlt, bitte zuerst Brave installieren'
+        os.makedirs(WEBAPP_DIR, exist_ok=True)
+        os.makedirs(APPS_DIR, exist_ok=True)
+        made = []
+        for wid, name, url, _ in webapps_missing():
+            if CANCEL[0]:
+                return False, 'Abgebrochen'
+            icon = os.path.join(WEBAPP_DIR, wid + '.png')
+            if not os.path.exists(icon):
+                host = urllib.parse.urlparse(url).netloc
+                run(['curl', '-fsSL', '--max-time', '20', '-o', icon,
+                     f'https://www.google.com/s2/favicons?domain={host}&sz=256'], 30)
+            import shlex
+            exec_ = ' '.join(shlex.quote(x) for x in brave) + ' --app=' + shlex.quote(url)
+            with open(os.path.join(APPS_DIR, f'feder-web-{wid}.desktop'), 'w', encoding='utf-8') as f:
+                f.write('[Desktop Entry]\nType=Application\n'
+                        f'Name={name}\nComment=Web-App in Brave\nExec={exec_}\n'
+                        f'Icon={icon if os.path.exists(icon) and os.path.getsize(icon) > 0 else "web-browser"}\n'
+                        f'StartupWMClass={webapp_class(url)}\nCategories=Network;AudioVideo;\nTerminal=false\n')
+            if LINE_SINK[0]:
+                LINE_SINK[0](f'{name} angelegt')
+            made.append(name)
+        return True, ''
+    return [Job('user', 'Web-Apps werden angelegt', work)]
+
+
+# --- Keine Zahlen-Blasen an den App-Symbolen im Dock (Dash to Dock)
+DOCK_UUID = 'dash-to-dock@micxgx.gmail.com'
+DOCK_KEYS = ('show-icons-emblems', 'show-icons-notifications-counter')
+
+
+def chk_dock_badges():
+    if not ext_installed(DOCK_UUID):
+        return 'wartet'
+    vals = [run(['dconf', 'read', f'/org/gnome/shell/extensions/dash-to-dock/{k}'], 10)[1].strip() for k in DOCK_KEYS]
+    return 'ok' if all(v == 'false' for v in vals) else 'offen'
+
+
+def job_dock_badges():
+    def work():
+        for k in DOCK_KEYS:
+            code, out = run(['dconf', 'write', f'/org/gnome/shell/extensions/dash-to-dock/{k}', 'false'], 10)
+            if code != 0:
+                return False, out.strip()
+        return True, ''
+    return [Job('user', 'Zahlen an den App-Symbolen werden ausgeblendet', work)]
+
 # --- einzelne Prüfungen
 
 def chk_updates():
@@ -501,6 +605,9 @@ def build_steps():
              assist='bitwarden', open_cmd=open_flatpak('com.bitwarden.desktop')))
     add(Step('brave', A, 'Brave', 'L', 'Browser, auch für die Streaming-Apps.', chk_app('com.brave.Browser', ('brave-browser',)),
              lambda: [Job('root', 'Brave wird installiert', ['brave'])], open_cmd=['brave-browser']))
+    add(Step('webapps', A, 'Web-Apps', 'A',
+             'YouTube, Crunchyroll, Netflix, Prime Video und Google Maps als eigene Apps mit Symbol, sie laufen in Brave.',
+             chk_webapps, webapps_job))
     add(Step('claude', A, 'Claude', 'L', 'Desktop-App von Claude, installiert mit dem Skript claude-desktop-rpm.',
              chk_app(None, ('claude-desktop',), ('claude-desktop', 'claude-desktop-rpm')), claude_job, open_cmd=['claude-desktop']))
     add(Step('discord', A, 'Discord', 'L', 'Chat und Sprache.', chk_app('com.discordapp.Discord', ('discord',)),
@@ -552,6 +659,9 @@ def build_steps():
              chk_cursor, assist='mauszeiger'))
     add(Step('papirus', 'Aussehen', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus))
     add(ext_step('dock', 'Dash to Dock', 'dash-to-dock@micxgx.gmail.com', 'Zeigt die Apps dauerhaft in einem Dock.'))
+    add(Step('dockzahlen', 'Aussehen', 'Keine Zahlen am Dock', 'A',
+             'Blendet die Zahlen-Blasen an den App-Symbolen im Dock aus. Benachrichtigungen kommen weiter.',
+             chk_dock_badges, job_dock_badges))
     add(ext_step('ecken', 'Runde Fensterecken', 'rounded-window-corners@fxgn', 'Gibt allen Fenstern runde Ecken.'))
     add(ext_step('perfection', 'Just Perfection', 'just-perfection-desktop@just-perfection',
                  'Blendet Teile der Oberfläche aus, die du nicht brauchst.'))
@@ -572,7 +682,7 @@ def build_steps():
 
 
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
-WAITS_FOR = {'tresor': 'Cloud'}
+WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Anwendungen', 'dockzahlen': 'Aussehen'}
 
 CATS = ['System', 'Anmeldung', 'Anwendungen', 'Cloud', 'Aussehen']
 
@@ -606,4 +716,4 @@ TEST_STATUS = {
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen',
-    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
