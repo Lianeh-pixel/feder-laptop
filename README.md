@@ -11,9 +11,10 @@ Control schaut dort jeden Abend nach und bietet neue Versionen als Update an.
 | FaceID (Oberfläche für Howdy) | `faceid-VERSION-installieren.sh` | `bash faceid-VERSION-installieren.sh` |
 | Assistant (richtet Fedora per Knopfdruck oder Schritt für Schritt ein) | `assistant-VERSION-installieren.sh` | `bash assistant-VERSION-installieren.sh` |
 | Printer (Drucker verbinden, Toner, Scannen, Drucken) | `printer-VERSION-installieren.sh` | `bash printer-VERSION-installieren.sh` |
+| Capture (Bildschirm als Bild oder Video, Einzeichnen, Text kopieren) | `capture-VERSION-installieren.sh` | `bash capture-VERSION-installieren.sh` |
 
 Die Installer fragen einmal nach dem Passwort (für die Teile, die Administratorrechte brauchen).
 Entfernen geht jeweils mit `--entfernen`.
 
 
-Quelltext von Assistant, Printer und den mitgelieferten Mauszeigern liegt in **quelltext/** (Herkunft und Lizenz: `quelltext/mauszeiger/HERKUNFT.md`).
+Quelltext von Assistant, Printer, Capture und den mitgelieferten Mauszeigern liegt in **quelltext/** (Herkunft und Lizenz: `quelltext/mauszeiger/HERKUNFT.md`).

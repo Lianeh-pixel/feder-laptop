@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Capture
+Comment=Bildschirm als Bild oder Video aufnehmen
+Exec=@BIN@
+Icon=io.github.lianehpixel.FederCapture
+Categories=Utility;Graphics;GTK;
+Keywords=Screenshot;Bildschirmfoto;Aufnahme;Video;Texterkennung;
+StartupNotify=true
+DBusActivatable=false
+X-GNOME-UsesNotifications=true
