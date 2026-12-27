@@ -82,7 +82,7 @@ textview.logview, textview.logview text { background-color: transparent; color: 
 GLYPHS = {
     'back': '<path d="M15 6l-6 6 6 6"/>',
     'close': '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
-    'minimize': '<path d="M6.5 16.5h11"/>',
+    'minimize': '<path d="M6.5 12h11"/>',
     'check': '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     'cross': '<path d="M7 7l10 10M17 7L7 17"/>',
     'chev': '<path d="M9.5 6l6 6-6 6"/>',
