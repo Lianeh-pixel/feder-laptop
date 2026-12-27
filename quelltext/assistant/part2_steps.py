@@ -338,6 +338,111 @@ def diashow_undo():
         return True, ''
     return [Job('user', 'Vorheriger Hintergrund kommt zurück', work)]
 
+
+# --- Ruhige App-Übersicht: Blur my Shell nur für die Übersicht, stark weich und dunkel.
+#     Dock, obere Leiste, Sperrbildschirm und Desktop bleiben unverändert.
+BMS_UUID = 'blur-my-shell@aunetx'
+BMS = '/org/gnome/shell/extensions/blur-my-shell/'
+BMS_PIPE = 'pipeline_feder'
+BMS_KEYS = ('overview/blur', 'overview/pipeline', 'overview/pipeline-auto-mode', 'overview/style-components', 'pipelines')
+BMS_STAND = os.path.join(STATE_DIR, 'uebersicht-vorher.json')
+
+
+def dconf_read(key):
+    return run(['dconf', 'read', BMS + key], 10)[1].strip()
+
+
+def chk_uebersicht():
+    if not ext_enabled(BMS_UUID):
+        return 'passt-nicht' if marked('ext-passt-nicht:' + BMS_UUID) else 'offen'
+    return 'ok' if dconf_read('overview/pipeline') == f"'{BMS_PIPE}'" else 'offen'
+
+
+def uebersicht_jobs():
+    def install():
+        if ext_enabled(BMS_UUID):
+            return True, ''
+        if not ext_available(BMS_UUID):
+            mark('ext-passt-nicht:' + BMS_UUID)
+            return False, 'Blur my Shell passt nicht zu deiner GNOME-Version'
+        had = ext_installed(BMS_UUID)
+        ok, msg = ext_install(BMS_UUID)
+        if ok and not had:
+            mark('bms-von-assistant')
+        return ok, msg
+
+    def configure():
+        if not ext_installed(BMS_UUID):
+            return False, 'Blur my Shell ist nicht installiert'
+        if not os.path.exists(BMS_STAND):  # jetzige Werte merken, „Zurück“ stellt genau sie wieder her
+            os.makedirs(STATE_DIR, exist_ok=True)
+            json.dump({k: dconf_read(k) for k in BMS_KEYS}, open(BMS_STAND, 'w'))
+        # eigene Pipeline: starker Weichzeichner, deutlich dunkler
+        try:
+            cur = dconf_read('pipelines')
+            pipes = GLib.Variant.parse(GLib.VariantType.new('a{sv}'), cur, None, None).unpack() if cur else {}
+        except Exception:
+            pipes = {}
+        # Effekt aus der vorhandenen Standard-Pipeline übernehmen (Name und Werte hängen von der Version ab),
+        # nur stärker weich und dunkler; die Standard-Pipeline selbst bleibt unverändert
+        base = (pipes.get('pipeline_default') or {}).get('effects') or []
+        eff = next((dict(e) for e in base if 'blur' in str(e.get('type', ''))), None)
+        if eff:
+            params = dict(eff.get('params') or {})
+            for k in list(params):
+                if 'radius' in k:
+                    params[k] = max(float(params[k]) * 2.5, 80.0) if isinstance(params[k], float) else max(int(params[k]) * 2, 80)
+            params['brightness'] = 0.45
+            eff.update(id='effect_feder0000001', params=params)
+        else:
+            eff = {'type': 'native_static_gaussian_blur', 'id': 'effect_feder0000001',
+                   'params': {'radius': 80, 'unscaled_radius': 80, 'brightness': 0.45}}
+        pipes[BMS_PIPE] = {'name': 'Übersicht ruhig', 'effects': [eff]}
+        def v(x):
+            if isinstance(x, bool):
+                return GLib.Variant('b', x)
+            if isinstance(x, int):
+                return GLib.Variant('i', x)
+            if isinstance(x, float):
+                return GLib.Variant('d', x)
+            if isinstance(x, str):
+                return GLib.Variant('s', x)
+            if isinstance(x, list):
+                return GLib.Variant('av', [v(i) for i in x])
+            return GLib.Variant('a{sv}', {k: v(i) for k, i in x.items()})
+        text = GLib.Variant('a{sv}', {k: v(i) for k, i in pipes.items()}).print_(True)
+        writes = [('pipelines', text), ('overview/blur', 'true'), ('overview/pipeline-auto-mode', 'false'),
+                  ('overview/pipeline', f"'{BMS_PIPE}'"), ('overview/style-components', '2')]
+        for k, val in writes:
+            code, out = run(['dconf', 'write', BMS + k, val], 10)
+            if code != 0:
+                return False, out.strip()[-200:]
+        return True, ''
+    return [Job('user', 'Blur my Shell wird installiert', install),
+            Job('user', 'App-Übersicht wird abgedunkelt', configure)]
+
+
+def uebersicht_undo():
+    def work():
+        try:
+            old = json.load(open(BMS_STAND))
+        except (OSError, ValueError):
+            old = {}
+        for k, val in old.items():
+            if val:
+                run(['dconf', 'write', BMS + k, val], 10)
+            else:
+                run(['dconf', 'reset', BMS + k], 10)
+        if marked('bms-von-assistant'):
+            run(['gnome-extensions', 'uninstall', BMS_UUID], 20)
+            mark('bms-von-assistant', False)
+        try:
+            os.remove(BMS_STAND)
+        except OSError:
+            pass
+        return True, ''
+    return [Job('user', 'App-Übersicht wie vorher', work)]
+
 # --- einzelne Prüfungen
 
 def chk_updates():
@@ -795,6 +900,11 @@ def build_steps():
              chk_cursor, assist='mauszeiger'))
     add(Step('papirus', 'Aussehen', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus))
     add(ext_step('dock', 'Dash to Dock', 'dash-to-dock@micxgx.gmail.com', 'Zeigt die Apps dauerhaft in einem Dock.'))
+    st = Step('uebersicht', 'Aussehen', 'Ruhige App-Übersicht', 'A',
+              'Zeichnet den Hintergrund nur in der App-Übersicht stark weich und dunkelt ihn ab, damit Symbole und Schrift gut lesbar sind. Dock, obere Leiste und Desktop bleiben, wie sie sind.',
+              chk_uebersicht, uebersicht_jobs)
+    st.undo = uebersicht_undo
+    add(st)
     add(Step('dockzahlen', 'Aussehen', 'Keine Zahlen am Dock', 'A',
              'Blendet die Zahlen-Blasen an den App-Symbolen im Dock aus. Benachrichtigungen kommen weiter.',
              chk_dock_badges, job_dock_badges))
@@ -853,4 +963,4 @@ TEST_STATUS = {
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen',
-    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
