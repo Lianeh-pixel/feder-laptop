@@ -694,33 +694,64 @@ class Window(Adw.ApplicationWindow):
         self.put('assist', p)
 
     def a_recovery(self):
-        """LUKS-Wiederherstellungsschlüssel: entsteht nur im Terminal, Assistant sieht und speichert ihn nie."""
+        """LUKS-Wiederherstellungsschlüssel: entsteht nur im Terminal, Assistant sieht und speichert ihn nie.
+        Der Haken kommt erst, wenn der Schlüssel nachweislich in der Festplatte steht."""
         s = self.step('wiederherstellung')
+        stamp = RECOVERY_STAMP
+        os.makedirs(os.path.dirname(stamp), exist_ok=True)
         cmd = ('dev=$(sudo blkid -t TYPE=crypto_LUKS -o device | head -n1); '
                'if [ -z "$dev" ]; then echo "Keine verschlüsselte Festplatte gefunden."; '
                'else echo "Gib gleich dein Festplatten-Passwort ein (klappt es nicht: y und z vertauschen)."; echo; '
-               'sudo systemd-cryptenroll --recovery-key "$dev"; fi; echo; '
+               'if sudo systemd-cryptenroll --recovery-key "$dev" && sudo cryptsetup luksDump "$dev" | grep -q systemd-recovery; then '
+               f'touch "{stamp}"; echo; echo "Fertig: Der Schlüssel oben ist jetzt gültig. Speichere ihn in Bitwarden."; '
+               'else echo; echo "Es wurde kein Schlüssel angelegt. Schließ das Fenster und versuch es in Assistant noch einmal."; fi; fi; echo; '
                'read -r -p "Schlüssel in Bitwarden gespeichert? Dann Enter drücken, das Fenster leert sich. "; clear')
 
-        def second():
-            q = self.assist_page('lock', OCHER, 'Wiederherstellungsschlüssel · Schritt 2 von 2',
-                                 'Speichere den Schlüssel in Bitwarden',
-                                 'Als sichere Notiz, zum Beispiel „Festplatte Laptop“. Prüf am Handy, ob du ihn dort siehst.',
-                                 ring_steps=(2, 2))
+        def check_existing():
+            # schon vorher (z. B. im Terminal) erzeugt: einmal mit Bestätigung nachsehen
+            s._jobs = lambda: [Job('root', 'Wiederherstellungsschlüssel wird gesucht', ['luks-recovery-check'])]
 
-            def done():
-                mark('wiederherstellung')
-                s.check()
-                self.go('steps')
-            q.buttons(button('Bitwarden öffnen', 'second', lambda: start(open_flatpak('com.bitwarden.desktop')) if flatpak_ok(
-                'com.bitwarden.desktop') else start(['bitwarden']), 236), button('Erledigt', 'main', done, 236))
+            def after(ok):
+                if ok:
+                    open(stamp, 'w').close()
+                    s.check()
+                second()
+            self.run_steps([s], after=after)
+
+        def second():
+            ok = os.path.exists(stamp)
+            if ok:
+                q = self.assist_page('lock', OCHER, 'Wiederherstellungsschlüssel · Schritt 2 von 2',
+                                     'Speichere den Schlüssel in Bitwarden',
+                                     'Als sichere Notiz, zum Beispiel „Festplatte Laptop“. Prüf am Handy, ob du ihn dort siehst.',
+                                     ring_steps=(2, 2))
+
+                def done():
+                    s.check()
+                    self.go('steps')
+                q.buttons(button('Bitwarden öffnen', 'second', lambda: start(open_flatpak('com.bitwarden.desktop')) if flatpak_ok(
+                    'com.bitwarden.desktop') else start(['bitwarden']), 236), button('Erledigt', 'main', done, 236))
+            else:
+                q = self.assist_page('key', RASP, 'Wiederherstellungsschlüssel',
+                                     'Noch kein Schlüssel gefunden',
+                                     'Öffne das Terminal und gib dort dein Festplatten-Passwort ein. '
+                                     'Hast du ihn schon anders erzeugt, kann Assistant nachsehen.', ring_steps=(1, 2))
+                q.buttons(button('Nachsehen', 'second', check_existing, 236), button('Terminal öffnen', 'main', open_term, 236))
             self.put('assist2', q)
-        p = self.assist_page('key', PETROL, 'Wiederherstellungsschlüssel · Schritt 1 von 2',
-                             'Erzeuge einen zweiten Schlüssel für die Festplatte',
-                             'Im Terminal gibst du dein Festplatten-Passwort ein. Der Schlüssel erscheint dort nur einmal. '
-                             'Dein Passwort bleibt gültig.', ring_steps=(1, 2))
-        p.buttons(button('Terminal öffnen', 'second', lambda: terminal(cmd), 236), button('Weiter', 'main', second, 236))
-        self.put('assist', p)
+
+        def open_term():
+            self.recheck = True
+            if not terminal(cmd):
+                first('Kein Terminal gefunden. Installiere die App „Ptyxis“ und versuch es noch einmal.')
+
+        def first(note=''):
+            p = self.assist_page('key', PETROL, 'Wiederherstellungsschlüssel · Schritt 1 von 2',
+                                 'Erzeuge einen zweiten Schlüssel für die Festplatte',
+                                 note or 'Im Terminal gibst du dein Festplatten-Passwort ein. Der Schlüssel erscheint dort nur einmal. '
+                                 'Dein Passwort bleibt gültig.', ring_steps=(1, 2))
+            p.buttons(button('Terminal öffnen', 'second', open_term, 236), button('Weiter', 'main', second, 236))
+            self.put('assist', p)
+        first()
 
     def a_manual(self, s):
         title, btn, action = MANUAL.get(s.id, (s.explain, 'Öffnen', None))

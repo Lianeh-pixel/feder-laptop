@@ -319,11 +319,15 @@ def chk_drucker():
     return 'ok' if code == 0 and 'device for' in out else ('ok' if marked('drucker') else 'offen')
 
 
+RECOVERY_STAMP = os.path.join(STATE_DIR, 'wiederherstellung-bestaetigt')
+
+
 def chk_recovery():
     code, out = run(['lsblk', '-rno', 'FSTYPE'], 10)
     if 'crypto_LUKS' not in out:
         return 'hide'
-    return 'ok' if marked('wiederherstellung') else 'offen'
+    # Haken nur, wenn der Schlüssel wirklich in der Festplatte steht (vom Terminal bzw. Helfer nach luksDump bestätigt)
+    return 'ok' if os.path.exists(RECOVERY_STAMP) else 'offen'
 
 
 KEYS = 'org.gnome.shell.keybindings'

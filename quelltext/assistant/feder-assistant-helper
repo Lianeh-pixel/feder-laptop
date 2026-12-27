@@ -66,6 +66,14 @@ POL
       rpm -q dnf-plugins-core >/dev/null 2>&1 || dnf -y install dnf-plugins-core
       [ -f /etc/yum.repos.d/brave-browser.repo ] || dnf config-manager addrepo --from-repofile=https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo || return 1
       dnf -y install brave-browser ;;
+    luks-recovery-check)
+      # Gibt es in einer verschlüsselten Festplatte einen Wiederherstellungsschlüssel (systemd-recovery)?
+      found=1
+      for d in $(blkid -t TYPE=crypto_LUKS -o device); do
+        cryptsetup luksDump "$d" 2>/dev/null | grep -q 'systemd-recovery' && { echo "Wiederherstellungsschlüssel vorhanden: $d"; found=0; }
+      done
+      [ $found -eq 0 ] || echo "Kein Wiederherstellungsschlüssel gefunden"
+      return $found ;;
     howdy-dark)
       # Howdy: dunklere Kamerabilder zulassen (sonst oft „image too dark“)
       f=/etc/howdy/config.ini
