@@ -423,6 +423,7 @@ class Window(Adw.ApplicationWindow):
         if self.busy:
             return
         self.busy, self.cancel = True, False
+        CANCEL[0] = False
         jobs = []
         for s in steps:
             for j in s.jobs():
@@ -453,7 +454,13 @@ class Window(Adw.ApplicationWindow):
         for w in (ainfo, aentry, arow):
             auth.append(w)
         p.body.append(auth)
-        cancel = button('Abbrechen', 'second', lambda: setattr(self, 'cancel', True))
+        def do_cancel():
+            self.cancel = True
+            CANCEL[0] = True
+            st['state'] = 'Wird abgebrochen'
+            cancel.set_sensitive(False)
+            refresh()
+        cancel = button('Abbrechen', 'second', lambda: do_cancel())
         auth.cancel = cancel
         self._auth = (auth, aentry, ainfo)
         p.buttons(cancel)
@@ -521,7 +528,8 @@ class Window(Adw.ApplicationWindow):
                             continue
                         GLib.idle_add(ui, i, j, s, 'Bitte bestätigen: in die Kamera schauen oder Finger auflegen')
                         if has('sudo'):
-                            code, out = run_live(['sudo', '-A', '-p', 'Passwort', HELPER] + args, 7200, env=askpass_env(), detach=True)
+                            code, out = run_live(['sudo', '-A', '-p', 'Passwort', HELPER] + args, 7200, env=askpass_env(), detach=True,
+                                                 killable=False)
                             denied = code != 0 and '@@' not in out
                         else:
                             code, out = run_live(['pkexec', HELPER] + args, 7200)
@@ -579,10 +587,10 @@ class Window(Adw.ApplicationWindow):
         if failed or cancelled:
             ring.add('x', icon('cross', RASP, 52, 1.6))
             ring.set('bad', 'x')
-            if failed:
-                p.heading(plural(len(failed), 'Schritt hat', 'Schritte haben') + ' nicht geklappt', '', top=26)
-            else:
+            if cancelled:
                 p.heading('Abgebrochen', 'Was schon fertig war, bleibt so.', top=26)
+            else:
+                p.heading(plural(len(failed), 'Schritt hat', 'Schritte haben') + ' nicht geklappt', '', top=26)
         else:
             ring.add('ok', icon('check', TEXT, 52, 1.4))
             ring.set('ok', 'ok')
@@ -610,7 +618,7 @@ class Window(Adw.ApplicationWindow):
         p.body.append(box)
         save_profile()
         btns = [button('Fertig', 'main', lambda: self.go(back), 236)]
-        if failed:
+        if failed and not cancelled:
             btns.insert(0, button('Protokoll öffnen', 'second', lambda: open_url('file://' + LOG_FILE), 236))
         p.buttons(*btns)
         self.put('result', p)

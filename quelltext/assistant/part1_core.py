@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.0.21'
+VERSION = '1.0.23'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -107,7 +107,10 @@ def askpass_env():
     return env
 
 
-def run_live(cmd, timeout=7200, env=None, detach=False):
+CANCEL = [False]  # Abbrechen-Knopf der Fortschrittsseite
+
+
+def run_live(cmd, timeout=7200, env=None, detach=False, killable=True):
     """Wie run(), gibt aber jede Ausgabezeile sofort an die Fortschrittsanzeige weiter.
     detach: ohne Terminal starten (sudo nimmt dann das Passwortfenster statt einer Terminal-Abfrage)."""
     lines = []
@@ -121,9 +124,27 @@ def run_live(cmd, timeout=7200, env=None, detach=False):
                              bufsize=1, env=env, start_new_session=detach, errors='replace')
     except FileNotFoundError:
         return 127, f'{cmd[0]} nicht gefunden'
+    started = time.time()
+
+    def watch():
+        # Abbrechen-Knopf und Zeitlimit: Prozess (samt Kindern) beenden
+        while p.poll() is None:
+            if (killable and CANCEL[0]) or time.time() - started > timeout:
+                try:
+                    os.killpg(p.pid, 15) if detach else p.terminate()
+                except OSError:
+                    pass
+                return
+            time.sleep(0.3)
+    threading.Thread(target=watch, daemon=True).start()
     for line in p.stdout:
         on(line.rstrip())
-    return p.wait(), '\n'.join(lines)
+    code = p.wait()
+    if killable and CANCEL[0]:
+        return 130, 'Abgebrochen'
+    if time.time() - started > timeout:
+        return 124, 'Zeitüberschreitung'
+    return code, '\n'.join(lines)
 
 
 def read(path, default=''):
@@ -321,9 +342,16 @@ def gh_files(repo, where):
             url = f'https://api.github.com/repos/{repo}/contents/dist'
         else:
             url = f'https://api.github.com/repos/{repo}/releases?per_page=20'
-        req = urllib.request.Request(url, headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'feder-assistant'})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            data = json.load(r)
+        if has('curl'):  # curl probiert IPv4 und IPv6 parallel, hängt nicht an einer kaputten Verbindung
+            code, out = run(['curl', '-fsSL', '--connect-timeout', '10', '--max-time', '30', '-H', 'Accept: application/vnd.github+json',
+                             '-A', 'feder-assistant', url], 40)
+            if code != 0:
+                raise RuntimeError(out.strip()[-200:] or f'curl {code}')
+            data = json.loads(out)
+        else:
+            req = urllib.request.Request(url, headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'feder-assistant'})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = json.load(r)
         if where == 'dist':
             files = [(f['name'], f['download_url']) for f in data if f.get('type') == 'file']
         else:
@@ -331,7 +359,8 @@ def gh_files(repo, where):
                 files += [(a['name'], a['browser_download_url']) for a in rel.get('assets', [])]
     except Exception as e:  # kein Netz, Limit …
         log(f'GitHub {repo}: {e}')
-    _files[key] = files
+    if files:  # Fehlschläge nicht merken, beim nächsten Versuch neu fragen
+        _files[key] = files
     return files
 
 
@@ -349,12 +378,22 @@ def newest(repo, where, pattern):
 
 
 def download(url, name):
+    """Datei laden, mit Zeitlimit, Wiederholung und Abbrechen. Wirft RuntimeError mit verständlichem Grund."""
     os.makedirs(CACHE, exist_ok=True)
     dest = os.path.join(CACHE, name)
-    req = urllib.request.Request(url, headers={'User-Agent': 'feder-assistant'})
-    with urllib.request.urlopen(req, timeout=120) as r, open(dest + '.teil', 'wb') as f:
-        shutil.copyfileobj(r, f)
-    os.replace(dest + '.teil', dest)
+    part = dest + '.teil'
+    if has('curl'):
+        code, out = run_live(['curl', '-fL', '--connect-timeout', '15', '--max-time', '600', '--retry', '2',
+                              '--speed-limit', '1000', '--speed-time', '30', '-sS', '-o', part, url], 660, detach=True)
+        if code == 130:
+            raise RuntimeError('Abgebrochen')
+        if code != 0:
+            raise RuntimeError(f'Download von {name} hat nicht geklappt: ' + (out.strip().splitlines() or [f'Fehler {code}'])[-1][:120])
+    else:
+        req = urllib.request.Request(url, headers={'User-Agent': 'feder-assistant'})
+        with urllib.request.urlopen(req, timeout=20) as r, open(part, 'wb') as f:
+            shutil.copyfileobj(r, f)
+    os.replace(part, dest)
     return dest
 
 

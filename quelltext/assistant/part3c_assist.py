@@ -398,6 +398,13 @@ WantedBy=default.target
         elif what == 'steps-refresh':  # Prüfung endet, während „Alle Schritte“ offen ist
             self.show_steps('System')
             GLib.timeout_add(800, lambda: (self.refresh(), False)[1])
+        elif what == 'cancel-test':
+            s = self.step('printer')
+            def slow():
+                code, out = run_live(['sleep', '60'], 120, detach=True)
+                return code == 0, out
+            s._jobs = lambda: [Job('user', 'Printer wird geladen', slow), Job('user', 'Printer wird installiert', slow)]
+            self.run_steps([s])
         elif what == 'root-test':
             s = self.step('updates')
             s._jobs = lambda: [Job('root', 'Testaufgabe mit Bestätigung', ['fingerprint-auth'])]
