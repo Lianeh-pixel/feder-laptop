@@ -482,6 +482,10 @@ def build_steps():
              'Updates, Geräte, Rollback und dein Bitwarden-Server. Den Server richtest du später direkt in Control ein.',
              chk_cmd('feder-control'), lambda: feder_term_job('Control', r'^control-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-control']))
+    add(Step('editor', A, 'Feder Editor', 'L',
+             'Einfacher Texteditor ohne Formatierung, öffnet Textdateien und Protokolle.',
+             chk_cmd('feder-editor'), lambda: feder_term_job('Editor', r'^editor-([0-9.]+)-installieren\.sh$'),
+             open_cmd=['feder-editor']))
     add(Step('faceid', A, 'Feder FaceID', 'L', 'Gesichtserkennung einrichten und testen.', chk_cmd('faceid'),
              lambda: feder_term_job('FaceID', r'^faceid-([0-9.]+)-installieren\.sh$'), open_cmd=['faceid']))
     add(Step('files', A, 'Feder Files', 'L', 'Dateien mit deinen Ordnerbildern in der Leiste.', chk_app(None, ('feder-files',)),
@@ -569,4 +573,4 @@ TEST_STATUS = {
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'offen', 'anmeldebild': 'offen',
-    'akku': 'offen', 'capture': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
