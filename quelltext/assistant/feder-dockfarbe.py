@@ -1,0 +1,116 @@
+#!/usr/bin/python3
+"""Dock-Farbe passend zum Hintergrundbild (Feder Assistant).
+Helles Bild unten: Dock weiß durchscheinend mit dunklen Punkten. Dunkles Bild: die vorherigen Werte.
+Läuft als Benutzerdienst, prüft jede Minute (auch die Diashow wechselt das Bild von selbst)."""
+import json, os, subprocess, sys, time
+import xml.etree.ElementTree as ET
+import gi
+gi.require_version('GdkPixbuf', '2.0')
+from gi.repository import GdkPixbuf
+
+HOME = os.path.expanduser('~')
+STAND = os.path.join(HOME, '.local', 'state', 'feder-assistant', 'dock-vorher.json')
+D2D = '/org/gnome/shell/extensions/dash-to-dock/'
+BMS = '/org/gnome/shell/extensions/blur-my-shell/'
+HELL = {D2D + 'custom-background-color': 'true', D2D + 'background-color': "'#FFFFFF'",
+        D2D + 'transparency-mode': "'FIXED'", D2D + 'background-opacity': '0.55',
+        D2D + 'custom-theme-customize-running-dots': 'true',
+        D2D + 'custom-theme-running-dots-color': "'#2E3A3C'",
+        D2D + 'custom-theme-running-dots-border-color': "'#2E3A3C'",
+        BMS + 'dash-to-dock/blur': 'false'}
+
+
+def read(key):
+    return subprocess.run(['dconf', 'read', key], capture_output=True, text=True).stdout.strip()
+
+
+def write(key, val):
+    if val:
+        subprocess.run(['dconf', 'write', key, val])
+    else:
+        subprocess.run(['dconf', 'reset', key])
+
+
+def bild():
+    uri = subprocess.run(['gsettings', 'get', 'org.gnome.desktop.background', 'picture-uri'],
+                         capture_output=True, text=True).stdout.strip().strip("'")
+    path = uri[7:] if uri.startswith('file://') else uri
+    if path.endswith('.xml'):
+        return aus_diashow(path)
+    return path
+
+
+def aus_diashow(path):
+    """Welches Bild zeigt die GNOME-Diashow gerade?"""
+    try:
+        root = ET.parse(path).getroot()
+        st = root.find('starttime')
+        start = time.mktime((int(st.findtext('year')), int(st.findtext('month')), int(st.findtext('day')),
+                             int(st.findtext('hour')), int(st.findtext('minute')), int(float(st.findtext('second'))), 0, 0, -1))
+        parts = []
+        for el in root:
+            if el.tag == 'static':
+                parts.append((float(el.findtext('duration')), el.findtext('file')))
+            elif el.tag == 'transition':
+                parts.append((float(el.findtext('duration')), el.findtext('to')))
+        total = sum(d for d, _ in parts)
+        t = (time.time() - start) % total
+        for d, f in parts:
+            if t < d:
+                return f
+            t -= d
+    except Exception:
+        return None
+    return None
+
+
+def ist_hell(path):
+    """Mittlere Helligkeit im unteren Viertel (dort sitzt das Dock)."""
+    try:
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 64, -1, True)
+    except Exception:
+        return None
+    w, h, n, rs = pb.get_width(), pb.get_height(), pb.get_n_channels(), pb.get_rowstride()
+    px = pb.get_pixels()
+    total = cnt = 0
+    for y in range(int(h * 0.75), h):
+        for x in range(w):
+            i = y * rs + x * n
+            total += 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]
+            cnt += 1
+    return cnt and total / cnt / 255 > 0.6
+
+
+def vorher():
+    try:
+        return json.load(open(STAND))
+    except (OSError, ValueError):
+        v = {k: read(k) for k in HELL}
+        os.makedirs(os.path.dirname(STAND), exist_ok=True)
+        json.dump(v, open(STAND, 'w'))
+        return v
+
+
+def anwenden(hell, alt):
+    for k, v in (HELL if hell else alt).items():
+        if read(k) != v:
+            write(k, v)
+
+
+def main():
+    alt = vorher()
+    if sys.argv[1:] == ['--zurueck']:
+        anwenden(False, alt)
+        os.remove(STAND)
+        return
+    zuletzt = None
+    while True:
+        p = bild()
+        hell = ist_hell(p) if p and os.path.exists(p) else None
+        if hell is not None and hell != zuletzt:
+            anwenden(hell, alt)
+            zuletzt = hell
+        time.sleep(60)
+
+
+main()

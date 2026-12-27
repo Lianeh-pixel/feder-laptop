@@ -443,6 +443,51 @@ def uebersicht_undo():
         return True, ''
     return [Job('user', 'App-Übersicht wie vorher', work)]
 
+
+# --- Dock passend zum Hintergrund: helles Bild = Dock weiß durchscheinend (Benutzerdienst prüft jede Minute)
+DOCKFARBE_PY = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'feder-dockfarbe.py')
+DOCKFARBE_UNIT = os.path.join(HOME, '.config', 'systemd', 'user', 'feder-dockfarbe.service')
+
+
+def chk_dockfarbe():
+    if not ext_installed(DOCK_UUID):
+        return 'wartet'
+    code, out = run(['systemctl', '--user', 'is-enabled', 'feder-dockfarbe.service'], 10)
+    return 'ok' if out.strip() == 'enabled' else 'offen'
+
+
+def dockfarbe_jobs():
+    def work():
+        if not os.path.exists(DOCKFARBE_PY):
+            return False, 'Hilfsdatei fehlt, bitte Assistant neu installieren'
+        os.makedirs(os.path.dirname(DOCKFARBE_UNIT), exist_ok=True)
+        with open(DOCKFARBE_UNIT, 'w') as f:
+            f.write('[Unit]\nDescription=Dock-Farbe passend zum Hintergrund (Feder Assistant)\n'
+                    'After=graphical-session.target\nPartOf=graphical-session.target\n\n'
+                    f'[Service]\nExecStart=/usr/bin/python3 {DOCKFARBE_PY}\nRestart=on-failure\nRestartSec=30\n\n'
+                    '[Install]\nWantedBy=graphical-session.target\n')
+        run(['systemctl', '--user', 'daemon-reload'], 20)
+        code, out = run(['systemctl', '--user', 'enable', '--now', 'feder-dockfarbe.service'], 20)
+        if code != 0:
+            return False, out.strip()[-200:]
+        run(['systemctl', '--user', 'restart', 'feder-dockfarbe.service'], 20)
+        return True, ''
+    return [Job('user', 'Dock-Farbe wird eingerichtet', work)]
+
+
+def dockfarbe_undo():
+    def work():
+        run(['systemctl', '--user', 'disable', '--now', 'feder-dockfarbe.service'], 20)
+        if os.path.exists(DOCKFARBE_PY):
+            run(['python3', DOCKFARBE_PY, '--zurueck'], 30)
+        try:
+            os.remove(DOCKFARBE_UNIT)
+        except OSError:
+            pass
+        run(['systemctl', '--user', 'daemon-reload'], 20)
+        return True, ''
+    return [Job('user', 'Dock wie vorher', work)]
+
 # --- einzelne Prüfungen
 
 def chk_updates():
@@ -900,6 +945,11 @@ def build_steps():
              chk_cursor, assist='mauszeiger'))
     add(Step('papirus', 'Aussehen', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus))
     add(ext_step('dock', 'Dash to Dock', 'dash-to-dock@micxgx.gmail.com', 'Zeigt die Apps dauerhaft in einem Dock.'))
+    st = Step('dockfarbe', 'Aussehen', 'Dock passend zum Bild', 'A',
+              'Bei hellem Hintergrundbild wird das Dock weiß durchscheinend, bei dunklem bleibt es, wie es ist. Wechselt auch mit der Diashow.',
+              chk_dockfarbe, dockfarbe_jobs)
+    st.undo = dockfarbe_undo
+    add(st)
     st = Step('uebersicht', 'Aussehen', 'Ruhige App-Übersicht', 'A',
               'Zeichnet den Hintergrund nur in der App-Übersicht stark weich und dunkelt ihn ab, damit Symbole und Schrift gut lesbar sind. Dock, obere Leiste und Desktop bleiben, wie sie sind.',
               chk_uebersicht, uebersicht_jobs)
@@ -929,7 +979,7 @@ def build_steps():
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
 # Erledigte Schritte, die man später noch anpassen möchte: zeigen „Ändern“ statt nur einen Haken
 CHANGEABLE = {'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild', 'anmeldebild'}
-WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Anwendungen', 'dockzahlen': 'Aussehen'}
+WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Anwendungen', 'dockzahlen': 'Aussehen', 'dockfarbe': 'Aussehen'}
 
 CATS = ['System', 'Anmeldung', 'Anwendungen', 'Cloud', 'Aussehen']
 
@@ -963,4 +1013,4 @@ TEST_STATUS = {
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen',
-    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
