@@ -227,7 +227,7 @@ def webapps_missing():
 def chk_webapps():
     if not brave_cmd():
         return 'ok' if not webapps_missing() else 'wartet'
-    if webapps_wrong_name():
+    if webapps_wrong_name() or webapps_wrong_class():
         return 'update'
     return 'ok' if not webapps_missing() else 'offen'
 
@@ -249,10 +249,47 @@ def webapps_rename():
         gset('org.gnome.shell', 'favorite-apps', '[' + ', '.join(f"'{x}'" for x in lst) + ']')
 
 
-def webapp_class(url):
-    """So nennt Brave das Fenster einer --app-Adresse (damit das Dock Fenster und Starter zusammenbringt)."""
+def webapp_class(url, prefix=None):
+    """So nennt Brave das Fenster einer --app-Adresse (Wayland app_id), damit das Dock Fenster und Starter
+    zusammenbringt. Brave als Flatpak setzt davor „com.brave.Browser.flextop.“ (CHROME_WEB_APP_DESKTOP_ID_PREFIX)."""
     u = urllib.parse.urlparse(url)
-    return 'brave-' + u.netloc + '_' + (u.path or '/').replace('/', '_') + '-Default'
+    base = 'brave-' + u.netloc + '_' + (u.path or '/').replace('/', '_') + '-Default'
+    pre = webapp_prefix() if prefix is None else prefix
+    return (pre + 'flextop.' if pre else '') + base
+
+
+def webapps_wrong_class():
+    """Starter mit passendem Namen, aber falscher Fensterklasse (Assistant bis 1.0.43): Dock zeigt Brave."""
+    bad = []
+    for w in WEBAPPS:
+        f = webapp_file(w[0])
+        if not os.path.exists(f):
+            continue
+        try:
+            txt = open(f, encoding='utf-8').read()
+        except OSError:
+            continue
+        if f'StartupWMClass={webapp_class(w[2])}\n' not in txt + '\n':
+            bad.append(w)
+    return bad
+
+
+def webapps_fix_class():
+    """Nur die Zeile StartupWMClass ersetzen, Symbol und Rest bleiben, wie sie sind."""
+    for w in webapps_wrong_class():
+        f = webapp_file(w[0])
+        lines = [l for l in open(f, encoding='utf-8').read().splitlines() if not l.startswith('StartupWMClass=')]
+        out, done = [], False
+        for l in lines:
+            out.append(l)
+            if l.startswith('Exec=') and not done:
+                out.append('StartupWMClass=' + webapp_class(w[2]))
+                done = True
+        if not done:
+            out.append('StartupWMClass=' + webapp_class(w[2]))
+        open(f, 'w', encoding='utf-8').write('\n'.join(out) + '\n')
+        if LINE_SINK[0]:
+            LINE_SINK[0](f'{w[1]}: Fensterklasse angepasst')
 
 
 def webapps_job():
@@ -268,6 +305,7 @@ def webapps_job():
                 for j in symbole_jobs(True):
                     j.payload()
             webapps_rename()
+        webapps_fix_class()
         made = []
         for wid, name, url, _ in webapps_missing():
             if CANCEL[0]:
