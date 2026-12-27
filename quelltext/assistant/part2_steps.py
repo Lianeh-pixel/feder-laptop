@@ -202,16 +202,51 @@ def webapp_names():
     return names
 
 
+def webapp_prefix():
+    """Brave als Flatpak: GNOME ordnet Fenster aus der Sandbox nur Startern zu, deren Name mit der App-Kennung beginnt."""
+    b = brave_cmd()
+    return 'com.brave.Browser.' if b and b[0] == 'flatpak' else ''
+
+
+def webapp_file(wid, prefix=None):
+    return os.path.join(APPS_DIR, f'{webapp_prefix() if prefix is None else prefix}feder-web-{wid}.desktop')
+
+
+def webapps_wrong_name():
+    """Starter mit dem falschen Namen (passt nicht zur Brave-Installation): Dock zeigt dann Brave statt der App."""
+    pre = webapp_prefix()
+    other = '' if pre else 'com.brave.Browser.'
+    return [w for w in WEBAPPS if os.path.exists(webapp_file(w[0], other)) and not os.path.exists(webapp_file(w[0], pre))]
+
+
 def webapps_missing():
     names = webapp_names()
-    return [w for w in WEBAPPS if not os.path.exists(os.path.join(APPS_DIR, f'feder-web-{w[0]}.desktop'))
-            and not names & set(w[3])]
+    return [w for w in WEBAPPS if not os.path.exists(webapp_file(w[0])) and not names & set(w[3])]
 
 
 def chk_webapps():
-    if not webapps_missing():
-        return 'ok'
-    return 'offen' if brave_cmd() else 'wartet'
+    if not brave_cmd():
+        return 'ok' if not webapps_missing() else 'wartet'
+    if webapps_wrong_name():
+        return 'update'
+    return 'ok' if not webapps_missing() else 'offen'
+
+
+def webapps_rename():
+    """Alte Starter auf den passenden Namen umstellen, ohne Dubletten; angeheftete Dock-Einträge mitnehmen."""
+    wrong = webapps_wrong_name()
+    if not wrong:
+        return
+    pre = webapp_prefix()
+    other = '' if pre else 'com.brave.Browser.'
+    favs = gget('org.gnome.shell', 'favorite-apps')
+    lst = re.findall(r"'([^']+)'", favs or '')
+    for w in wrong:
+        old_id, new_id = f'{other}feder-web-{w[0]}.desktop', f'{pre}feder-web-{w[0]}.desktop'
+        os.remove(os.path.join(APPS_DIR, old_id))  # wird gleich mit richtigem Namen neu angelegt
+        lst = [new_id if x == old_id else x for x in lst]
+    if favs is not None:
+        gset('org.gnome.shell', 'favorite-apps', '[' + ', '.join(f"'{x}'" for x in lst) + ']')
 
 
 def webapp_class(url):
@@ -227,6 +262,12 @@ def webapps_job():
             return False, 'Brave fehlt, bitte zuerst Brave installieren'
         os.makedirs(WEBAPP_DIR, exist_ok=True)
         os.makedirs(APPS_DIR, exist_ok=True)
+        themed = lia_theme_active()
+        if webapps_wrong_name():
+            if themed:  # eigene Symbole kurz zurücknehmen, sie zeigen noch auf die alten Starter
+                for j in symbole_jobs(True):
+                    j.payload()
+            webapps_rename()
         made = []
         for wid, name, url, _ in webapps_missing():
             if CANCEL[0]:
@@ -245,15 +286,15 @@ def webapps_job():
                          f'https://www.google.com/s2/favicons?domain={host}&sz=256'], 30)
             import shlex
             exec_ = ' '.join(shlex.quote(x) for x in brave) + ' --app=' + shlex.quote(url)
-            with open(os.path.join(APPS_DIR, f'feder-web-{wid}.desktop'), 'w', encoding='utf-8') as f:
+            with open(webapp_file(wid), 'w', encoding='utf-8') as f:
                 f.write('[Desktop Entry]\nType=Application\n'
                         f'Name={name}\nComment=Web-App in Brave\nExec={exec_}\n'
-                        f'Icon={icon if os.path.exists(icon) and os.path.getsize(icon) > 0 else "feder-web-" + wid}\n'
+                        f'Icon={icon if os.path.exists(icon) and os.path.getsize(icon) > 0 else "web-browser"}\n'
                         f'StartupWMClass={webapp_class(url)}\nCategories=Network;AudioVideo;\nTerminal=false\n')
             if LINE_SINK[0]:
                 LINE_SINK[0](f'{name} angelegt')
             made.append(name)
-        if made and lia_theme_active():
+        if made and (themed or lia_theme_active()):
             # eigene Symbole sind schon eingerichtet: neu anwenden, damit die neuen Web-Apps ihr Symbol bekommen
             for j in symbole_jobs():
                 j.payload()
