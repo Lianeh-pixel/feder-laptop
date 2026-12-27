@@ -445,14 +445,6 @@ def build_steps():
              'Ein zweiter, langer Schlüssel für die Festplatte, falls du das Passwort vergisst. Du bewahrst ihn in Bitwarden auf.',
              chk_recovery, assist='wiederherstellung'))
     add(Step('inter', 'System', 'Schrift Inter', 'A', 'Installiert die Schrift Inter, die alle Feder-Apps nutzen, und stellt sie ein.', chk_inter, job_inter))
-    add(Step('aufnahme', 'System', 'Bildschirm aufnehmen', 'A',
-             'Strg + Druck startet eine Bildschirmaufnahme als Video, den Bereich ziehst du mit der Maus auf.',
-             chk_recording, job_recording))
-    add(Step('autostart', 'System', 'Apps beim Anmelden', 'S',
-             'Du wählst, welche Apps nach dem Anmelden von selbst starten. Ändern kannst du das später auch in Control.',
-             chk_autostart, assist='autostart'))
-    add(Step('drucker', 'System', 'Drucker', 'S', 'Du verbindest deinen Drucker in Printer und druckst eine Testseite. Ohne Printer öffnen sich die Einstellungen.', chk_drucker,
-             assist='manuell'))
     # nur Laptop
     if is_laptop():
         add(Step('energie', 'System', 'Energiesparen', 'A',
@@ -500,7 +492,7 @@ def build_steps():
     add(Step('office', A, 'Feder Office', 'L', 'Texte, Tabellen und Präsentationen.', chk_app(None, ('feder-office',)),
              lambda: feder_rpm_job('Office', r'feder-office-([0-9.]+)-linux-x86_64\.rpm$', 'releases', OFFICE_REPO),
              open_cmd=['feder-office']))
-    add(Step('printer', A, 'Feder Printer', 'L', 'Drucken, Scannen und Tonerstand an einem Ort.', chk_cmd('feder-printer'),
+    add(Step('printer', A, 'Feder Printer', 'L', 'Drucken, Scannen und Tonerstand an einem Ort. Deinen Drucker verbindest du danach direkt in Printer.', chk_cmd('feder-printer'),
              lambda: feder_term_job('Printer', r'^printer-([0-9.]+)-installieren\.sh$'), open_cmd=['feder-printer']))
     add(Step('tresor', A, 'Feder Tresor', 'L',
              'Öffnet und schließt deinen verschlüsselten Ordner. Wartet, bis du unter Cloud einen Ordner verschlüsselt hast.',
@@ -582,4 +574,4 @@ TEST_STATUS = {
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'burn': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
     'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
-    'akku': 'offen', 'capture': 'offen', 'autostart': 'offen', 'aufnahme': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'drucker': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
