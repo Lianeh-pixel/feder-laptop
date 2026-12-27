@@ -398,6 +398,10 @@ WantedBy=default.target
         elif what == 'steps-refresh':  # Prüfung endet, während „Alle Schritte“ offen ist
             self.show_steps('System')
             GLib.timeout_add(800, lambda: (self.refresh(), False)[1])
+        elif what == 'root-test':
+            s = self.step('updates')
+            s._jobs = lambda: [Job('root', 'Testaufgabe mit Bestätigung', ['fingerprint-auth'])]
+            self.run_steps([s])
         elif what == 'term-test':
             s = self.step('control')
             s._jobs = lambda: [Job('term', 'Control wird installiert', lambda: 'bash /tmp/fake-inst.sh')]
@@ -488,6 +492,12 @@ class Askpass(Gtk.Application):
 
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == '--askpass':
+        r = askpass_client(sys.argv[2] if len(sys.argv) > 2 else '')
+        if r is None:
+            sys.exit(1)
+        if r is not False:
+            sys.stdout.write(r + '\n')
+            sys.exit(0)
         a = Askpass(sys.argv[2] if len(sys.argv) > 2 else '')
         a.run([sys.argv[0]])
         sys.exit(a.code)

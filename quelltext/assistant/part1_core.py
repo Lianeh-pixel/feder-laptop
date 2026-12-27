@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.0.20'
+VERSION = '1.0.21'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -54,6 +54,32 @@ def run_stream(cmd, on_line, env=None):
 
 
 LINE_SINK = [None]  # Fortschrittsanzeige hängt sich hier ein (Ausgabe-Zeile für Zeile)
+
+
+ASKPASS_SOCK = os.path.join(os.environ.get('XDG_RUNTIME_DIR') or '/tmp', f'feder-assistant-{os.getuid()}.sock')
+
+
+def askpass_client(prompt):
+    """sudo fragt nach dem Passwort: zuerst im offenen Assistant-Fenster nachfragen.
+    Antwort: Passwort, None (abgebrochen) oder False (kein Fenster da, eigenes Fenster nötig)."""
+    import socket
+    try:
+        c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        c.connect(ASKPASS_SOCK)
+    except OSError:
+        return False
+    with c:
+        c.sendall((prompt.replace('\n', ' ') + '\n').encode())
+        data = b''
+        while not data.endswith(b'\n'):
+            chunk = c.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+    ans = data.decode(errors='replace').rstrip('\n')
+    if ans == '\x00FENSTER':
+        return False
+    return ans[1:] if ans.startswith('=') else None
 
 
 def askpass_env():

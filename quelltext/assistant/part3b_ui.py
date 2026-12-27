@@ -118,6 +118,70 @@ class Window(Adw.ApplicationWindow):
         self.connect('notify::is-active', self.on_active)
         self.build_home()
         self.refresh()
+        self._auth = None
+        self.start_askpass_server()
+
+    # ---------- Bestätigung im eigenen Fenster (sudo → askpass → hier)
+    def start_askpass_server(self):
+        import socket
+        try:
+            os.unlink(ASKPASS_SOCK)
+        except OSError:
+            pass
+        try:
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(ASKPASS_SOCK)
+            os.chmod(ASKPASS_SOCK, 0o600)
+            srv.listen(2)
+        except OSError as e:
+            log(f'Passwortabfrage im Fenster nicht möglich: {e}')
+            return
+
+        def loop():
+            while True:
+                try:
+                    conn, _ = srv.accept()
+                except OSError:
+                    return
+                f = conn.makefile('rb')
+                prompt = f.readline().decode(errors='replace').strip()
+                GLib.idle_add(self.ask_inline, prompt, conn)
+        threading.Thread(target=loop, daemon=True).start()
+
+    def ask_inline(self, prompt, conn):
+        a = self._auth
+        if not a or self.stack.get_visible_child_name() != 'run':
+            try:
+                conn.sendall('\x00FENSTER\n'.encode())
+            finally:
+                conn.close()
+            return False
+        box, entry, info = a
+        info.set_label('Gesicht oder Finger hat nicht geklappt. Gib dein Passwort ein.')
+        box.set_visible(True)
+        box.cancel.set_visible(False)
+        entry.set_text('')
+        entry.grab_focus()
+
+        def answer(ok):
+            try:
+                conn.sendall((('=' + entry.get_text()) if ok else '-').encode() + b'\n')
+            except OSError:
+                pass
+            conn.close()
+            entry.set_text('')
+            box.set_visible(False)
+            box.cancel.set_visible(True)
+            for h in hs:
+                try:
+                    w, i = h
+                    w.disconnect(i)
+                except Exception:
+                    pass
+        hs = [(entry, entry.connect('activate', lambda *_: answer(True))),
+              (box.ok, box.ok.connect('clicked', lambda *_: answer(True))),
+              (box.no, box.no.connect('clicked', lambda *_: answer(False)))]
+        return False
 
     # ---------- Hilfen
     def put(self, name, widget, show=True):
@@ -376,7 +440,22 @@ class Window(Adw.ApplicationWindow):
         detail.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         detail.set_max_width_chars(70)
         p.body.append(detail)
+        auth = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER, margin_top=18, visible=False)
+        auth.set_size_request(420, -1)
+        ainfo = label('', 'row-detail', center=True, wrap=True)
+        aentry = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text='Passwort')
+        aentry.add_css_class('line')
+        arow = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        auth.no = button('Abbrechen', 'second', None, 150)
+        auth.ok = button('Bestätigen', 'main', None, 150)
+        arow.append(auth.no)
+        arow.append(auth.ok)
+        for w in (ainfo, aentry, arow):
+            auth.append(w)
+        p.body.append(auth)
         cancel = button('Abbrechen', 'second', lambda: setattr(self, 'cancel', True))
+        auth.cancel = cancel
+        self._auth = (auth, aentry, ainfo)
         p.buttons(cancel)
         self.put('run', p)
         total = max(len(jobs), 1)
@@ -408,6 +487,14 @@ class Window(Adw.ApplicationWindow):
                 if line.startswith('@@ '):
                     st['state'] = 'Bestätigt, läuft'
                 return
+            low = line.lower()
+            if 'identified face' in low or 'fingerprint' in low and 'match' in low:
+                st['state'] = 'Bestätigt, läuft'
+            elif 'place your' in low and 'finger' in low or 'swipe' in low:
+                st['state'] = 'Finger auflegen'
+            if 'lecture' in low or low.startswith('#') or 'great power' in low or 'think before' in low or 'privacy of others' in low \
+                    or 'password you type' in low or 'administrator' in low:
+                return
             m = prog.search(line)
             if m:
                 a, b = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
@@ -432,10 +519,15 @@ class Window(Adw.ApplicationWindow):
                         args = j.payload() if callable(j.payload) else j.payload
                         if args is None:
                             continue
-                        GLib.idle_add(ui, i, j, s, 'Bitte bestätigen: Gesicht, Finger oder Passwort')
-                        code, out = run_live(['pkexec', HELPER] + args, 7200)
+                        GLib.idle_add(ui, i, j, s, 'Bitte bestätigen: in die Kamera schauen oder Finger auflegen')
+                        if has('sudo'):
+                            code, out = run_live(['sudo', '-A', '-p', 'Passwort', HELPER] + args, 7200, env=askpass_env(), detach=True)
+                            denied = code != 0 and '@@' not in out
+                        else:
+                            code, out = run_live(['pkexec', HELPER] + args, 7200)
+                            denied = code in (126, 127) and '@@' not in out
                         ok, msg = code == 0, out[-2000:]
-                        if code in (126, 127) and '@@' not in out:
+                        if denied:
                             msg = 'Bestätigung abgebrochen oder abgelehnt'
                     elif j.kind == 'user':
                         GLib.idle_add(ui, i, j, s, 'Läuft')
