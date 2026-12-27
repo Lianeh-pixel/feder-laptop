@@ -14,7 +14,7 @@ from gi.repository import Gtk, Adw, GLib, Gio, Gdk, GObject, Pango, PangoCairo, 
 import cairo
 
 APP_ID = 'io.github.lianehpixel.FederCapture'
-VERSION = '1.0.1'
+VERSION = '1.0.2'
 HOME = os.path.expanduser('~')
 CONF_DIR = os.path.join(HOME, '.config', 'feder-capture')
 CONF_FILE = os.path.join(CONF_DIR, 'einstellungen.json')
@@ -469,7 +469,7 @@ class Portal:
             code, results = params.unpack()
             on_done(code, results)
         sub[0] = self.bus.signal_subscribe(PORTAL, 'org.freedesktop.portal.Request', 'Response', handle, None,
-                                           Gio.DBusSignalFlags.NO_MATCH_RULE, on_resp)
+                                           Gio.DBusSignalFlags.NONE, on_resp)
 
         def called(conn, res):
             try:

@@ -146,8 +146,21 @@ class App(Adw.Application):
             self.window_shot(0)
             return
         self.overlay = True  # Platzhalter gegen Doppelstart
+        waiting = {'on': True}
+
+        def no_answer():
+            if waiting['on'] and self.overlay is True:
+                waiting['on'] = False
+                self.overlay = None
+                self.restore_windows()
+                self.notify('fehler', 'Aufnahme nicht möglich', 'GNOME hat nicht geantwortet. Bitte noch einmal versuchen.')
+            return False
+        GLib.timeout_add_seconds(20, no_answer)
 
         def got(path, err):
+            if not waiting['on']:
+                return
+            waiting['on'] = False
             if not path:
                 self.overlay = None
                 self.restore_windows()
@@ -251,10 +264,10 @@ class App(Adw.Application):
                    else 'Bearbeiten oder speichern')
         n.set_icon(Gio.FileIcon.new(Gio.File.new_for_path(path)))
         v = GLib.Variant('s', path)
-        n.set_default_action_and_target_value('app.bearbeiten', v)
-        n.add_button_with_target_value('Bearbeiten', 'app.bearbeiten', v)
-        n.add_button_with_target_value('Speichern unter …', 'app.speichern', v)
-        n.add_button_with_target_value('Text kopieren', 'app.text', v)
+        n.set_default_action_and_target('app.bearbeiten', v)
+        n.add_button_with_target('Bearbeiten', 'app.bearbeiten', v)
+        n.add_button_with_target('Speichern unter …', 'app.speichern', v)
+        n.add_button_with_target('Text kopieren', 'app.text', v)
         self.send_notification('aufnahme', n)
 
     # ---------- Video
@@ -274,9 +287,9 @@ class App(Adw.Application):
             n = Gio.Notification.new('Video in der Zwischenablage' if self.conf['zwischenablage'] else 'Video fertig')
             n.set_body('Mit Strg + V in Files einfügen' if self.conf['zwischenablage'] else os.path.basename(info))
             v = GLib.Variant('s', info)
-            n.set_default_action_and_target_value('app.ordner', v)
-            n.add_button_with_target_value('Speichern unter …', 'app.speichern', v)
-            n.add_button_with_target_value('Im Ordner zeigen', 'app.ordner', v)
+            n.set_default_action_and_target('app.ordner', v)
+            n.add_button_with_target('Speichern unter …', 'app.speichern', v)
+            n.add_button_with_target('Im Ordner zeigen', 'app.ordner', v)
             self.send_notification('aufnahme', n)
             self.restore_windows()
         else:

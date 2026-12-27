@@ -347,13 +347,12 @@ class Window(Adw.ApplicationWindow):
         return False
 
     def show(self, name, widget, back=False):
-        old = self.stack.get_child_by_name(name)
-        if old:
-            old.set_name('')
-        self.stack.add_named(widget, name)
+        old = self.stack.get_visible_child()
+        self.page_no = getattr(self, 'page_no', 0) + 1
+        self.stack.add_named(widget, f'{name}-{self.page_no}')
         self.stack.set_visible_child(widget)
         if old:
-            GLib.timeout_add(260, lambda: (self.stack.remove(old), False)[1])
+            GLib.timeout_add(260, lambda: (self.stack.remove(old) if old.get_parent() else None, False)[1])
         self.page = name
         self.back.set_visible(back)
         self.appname.set_margin_start(0 if back else 9)

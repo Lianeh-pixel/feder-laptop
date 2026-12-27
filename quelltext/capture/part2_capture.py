@@ -29,7 +29,7 @@ class Recorder:
                 return self.fail('Die Aufnahme konnte nicht beginnen.')
             self.session = res['session_handle']
             self.closed_sub = p.bus.signal_subscribe(PORTAL, 'org.freedesktop.portal.Session', 'Closed', self.session, None,
-                                                     Gio.DBusSignalFlags.NO_MATCH_RULE, lambda *a: GLib.idle_add(self.stop))
+                                                     Gio.DBusSignalFlags.NONE, lambda *a: GLib.idle_add(self.stop))
             opts = {'types': GLib.Variant('u', 1), 'multiple': GLib.Variant('b', False),
                     'cursor_mode': GLib.Variant('u', self.cursor_mode()), 'persist_mode': GLib.Variant('u', 2)}
             if self.conf.get('restore_token'):
