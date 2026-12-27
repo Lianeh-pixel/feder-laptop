@@ -61,7 +61,7 @@ def askpass_env():
     sonst öffnet sich das kleine Passwortfenster von Assistant (feder-assistant --askpass)."""
     path = os.path.join(HOME, '.local/share/feder-assistant/askpass.sh')
     me = os.path.abspath(sys.argv[0])
-    body = f'#!/bin/sh\nexec python3 "{me}" --askpass "$1"\n'
+    body = f'#!/bin/sh\nexec python3 "{me}" --askpass "$1" 2>/dev/null\n'
     if read(path) != body.strip():
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w') as f:
