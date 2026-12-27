@@ -525,7 +525,6 @@ def build_steps():
     add(ext_step('tiling', 'Tiling Shell', 'tilingshell@ferrarodomenico.com',
                  'Fenster rasten in festen Bereichen ein, zum Beispiel drei Spalten, nur wenn es passt.'))
     add(Step('uhr', 'Aussehen', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock))
-    add(manual_step('terminal', 'Terminal-Farben', 'Du wählst eine Farbpalette für das Terminal aus.'))
     add(manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar))
     add(manual_step('warnton', 'Warnton', 'Du wählst einen neuen Warnton.'))
     add(manual_step('symbole', 'Einzelne App-Symbole', 'Du tauschst die Symbole einzelner Apps mit dem Menü-Editor „Main Menu“.'))
@@ -550,8 +549,6 @@ def open_printer():
 MANUAL = {
     'hintergrund': ('Such dir ein Bild und eine Akzentfarbe aus', 'Einstellungen öffnen',
                     lambda: settings_panel('background', 'appearance')),
-    'terminal': ('Wähl im Terminal unter Einstellungen eine Farbpalette', 'Terminal öffnen',
-                 lambda: start([find_terminal() or 'ptyxis'])),
     'profilbild': ('Wähl in den Einstellungen ein Bild für dein Konto', 'Einstellungen öffnen',
                    lambda: settings_panel('system users', 'users')),
     'drucker': ('Verbinde deinen Drucker und druck eine Testseite', 'Printer öffnen', lambda: open_printer()),
@@ -573,6 +570,6 @@ TEST_STATUS = {
     'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
-    'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
+    'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
     'akku': 'offen', 'capture': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
