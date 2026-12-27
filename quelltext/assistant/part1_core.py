@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.0.24'
+VERSION = '1.0.25'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -405,6 +405,11 @@ def shell_version():
     return m.group(1) if m else None
 
 
+def ext_installed(uuid):
+    code, out = run(['gnome-extensions', 'info', uuid], 10)
+    return code == 0
+
+
 def ext_enabled(uuid):
     if TEST:
         return False
@@ -426,17 +431,44 @@ def ext_available(uuid):
 
 
 def ext_install(uuid):
-    """Über GNOME selbst installieren: GNOME fragt einmal nach, danach läuft sie sofort, ohne Neuanmeldung."""
-    code, out = run(['gdbus', 'call', '--session', '--dest', 'org.gnome.Shell.Extensions',
-                     '--object-path', '/org/gnome/Shell/Extensions',
-                     '--method', 'org.gnome.Shell.Extensions.InstallRemoteExtension', uuid], 300)
-    if 'successful' in out or ext_enabled(uuid):
-        run(['gnome-extensions', 'enable', uuid], 10)
-        return True, ''
+    """Über GNOME selbst installieren: GNOME fragt einmal nach, danach läuft sie sofort, ohne Neuanmeldung.
+    Klappt der Weg über GNOME nicht, wird die Erweiterung direkt von extensions.gnome.org geladen."""
+    # Direkt bei GNOME Shell fragen (der Zwischendienst org.gnome.Shell.Extensions beendet sich manchmal mittendrin)
+    out = ''
+    for dest, path in (('org.gnome.Shell', '/org/gnome/Shell'),
+                       ('org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions')):
+        code, out = run(['gdbus', 'call', '--session', '--timeout', '300', '--dest', dest,
+                         '--object-path', path,
+                         '--method', 'org.gnome.Shell.Extensions.InstallRemoteExtension', uuid], 320)
+        if 'successful' in out or 'cancelled' in out or ext_enabled(uuid):
+            break
     if 'cancelled' in out:
         return False, 'abgebrochen'
+    # Oft ist sie trotz Fehlermeldung schon installiert: kurz nachsehen
+    for _ in range(8):
+        if 'successful' in out or ext_installed(uuid):
+            run(['gnome-extensions', 'enable', uuid], 10)
+            if ext_enabled(uuid):
+                return True, ''
+        time.sleep(1)
+    log(f'Erweiterung {uuid} über GNOME: {out.strip()[:200]}')
+    # Ausweg: Zip passend zur GNOME-Version laden und installieren
+    ver = shell_version()
+    if not ver:
+        return False, out.strip()
+    url = f'https://extensions.gnome.org/download-extension/{uuid}.shell-extension.zip?shell_version={ver}'
+    try:
+        z = download(url, f'{uuid}.zip')
+    except Exception as e:
+        return False, str(e)
+    code, out2 = run(['gnome-extensions', 'install', '--force', z], 60)
+    if code != 0:
+        return False, out2.strip()[-200:]
     run(['gnome-extensions', 'enable', uuid], 10)
-    return ext_enabled(uuid), out.strip()
+    if ext_enabled(uuid):
+        return True, ''
+    mark('ext-neu-anmelden:' + uuid)
+    return True, 'installiert, wird nach dem nächsten Abmelden und Anmelden aktiv'
 
 
 # ---------------------------------------------------------------- rclone
