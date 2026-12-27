@@ -414,14 +414,14 @@ def claude_job():
         f = download('https://github.com/ajithakdev/claude-desktop-rpm/releases/latest/download/claude-desktop-rpm.sh',
                      'claude-desktop-rpm.sh')
         os.chmod(f, 0o755)
-        code, out = run([f, 'install'], 1800)
+        code, out = run_live([f, 'install'], 1800, env=askpass_env(), detach=True)
         return code == 0, out[-300:]
     return [Job('root', 'Werkzeuge für Claude werden installiert', ['dnf-install', 'curl', 'gnupg2', 'binutils', 'tar']),
             Job('user', 'Claude wird installiert', w)]
 
 
 def files_job():
-    # Files wird lokal aus dem Fedora-Dateimanager gebaut, das dauert einige Minuten im Terminal
+    # Files wird lokal aus dem Fedora-Dateimanager gebaut, das dauert einige Minuten
     local = os.path.join(HOME, 'Feder-Files', 'feder-files-installieren.sh')
     if os.path.exists(local):
         return [Job('term', 'Files wird gebaut', lambda: f'bash "{local}"')]

@@ -439,9 +439,12 @@ class Window(Adw.ApplicationWindow):
                         except Exception as e:
                             ok, msg = False, str(e)
                     elif j.kind == 'term':
+                        # Installer laufen jetzt unsichtbar im Hintergrund, ihre Ausgabe erscheint hier
                         cmd = j.payload()
                         if cmd:
-                            result['term'].append((s, cmd))
+                            GLib.idle_add(ui, i, j, s, 'Läuft, bei Bedarf mit Gesicht, Finger oder Passwort bestätigen')
+                            code, out = run_live(['bash', '-c', cmd], 7200, env=askpass_env(), detach=True)
+                            ok, msg = code == 0, out[-2000:]
                     log(f'{s.name}: {j.label}: {"ok" if ok else "FEHLER " + (msg or "")[-1500:]}')
                     if not ok:
                         result['failed'].append(s.id)

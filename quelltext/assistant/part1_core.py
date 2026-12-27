@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.0.16'
+VERSION = '1.0.17'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -56,16 +56,48 @@ def run_stream(cmd, on_line, env=None):
 LINE_SINK = [None]  # Fortschrittsanzeige hängt sich hier ein (Ausgabe-Zeile für Zeile)
 
 
-def run_live(cmd, timeout=7200, env=None):
-    """Wie run(), gibt aber jede Ausgabezeile sofort an die Fortschrittsanzeige weiter."""
+def askpass_env():
+    """Umgebung für Installer, die selbst sudo aufrufen: ohne Terminal fragt sudo erst Gesicht/Finger,
+    sonst öffnet sich das kleine Passwortfenster von Assistant (feder-assistant --askpass)."""
+    path = os.path.join(HOME, '.local/share/feder-assistant/askpass.sh')
+    me = os.path.abspath(sys.argv[0])
+    body = f'#!/bin/sh\nexec python3 "{me}" --askpass "$1"\n'
+    if read(path) != body.strip():
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w') as f:
+            f.write(body)
+        os.chmod(path, 0o700)
+    # sudo nimmt das Fenster nur mit -A: kleiner Vorschalter „sudo“ vorn im PATH
+    wrap_dir = os.path.join(HOME, '.local/share/feder-assistant/sudo-askpass')
+    wrap = os.path.join(wrap_dir, 'sudo')
+    wbody = '#!/bin/sh\nexec /usr/bin/sudo -A "$@"\n'
+    if read(wrap) != wbody.strip():
+        os.makedirs(wrap_dir, exist_ok=True)
+        with open(wrap, 'w') as f:
+            f.write(wbody)
+        os.chmod(wrap, 0o755)
+    env = dict(os.environ, SUDO_ASKPASS=path, PATH=wrap_dir + ':' + os.environ.get('PATH', '/usr/bin:/bin'))
+    env.pop('SUDO_PROMPT', None)
+    return env
+
+
+def run_live(cmd, timeout=7200, env=None, detach=False):
+    """Wie run(), gibt aber jede Ausgabezeile sofort an die Fortschrittsanzeige weiter.
+    detach: ohne Terminal starten (sudo nimmt dann das Passwortfenster statt einer Terminal-Abfrage)."""
     lines = []
 
     def on(line):
         lines.append(line)
         if LINE_SINK[0]:
             LINE_SINK[0](line)
-    code = run_stream(cmd, on, env)
-    return code, '\n'.join(lines)
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True,
+                             bufsize=1, env=env, start_new_session=detach, errors='replace')
+    except FileNotFoundError:
+        return 127, f'{cmd[0]} nicht gefunden'
+    for line in p.stdout:
+        on(line.rstrip())
+    return p.wait(), '\n'.join(lines)
 
 
 def read(path, default=''):

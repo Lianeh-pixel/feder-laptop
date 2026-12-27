@@ -371,6 +371,10 @@ WantedBy=default.target
         elif what == 'steps-refresh':  # Prüfung endet, während „Alle Schritte“ offen ist
             self.show_steps('System')
             GLib.timeout_add(800, lambda: (self.refresh(), False)[1])
+        elif what == 'term-test':
+            s = self.step('control')
+            s._jobs = lambda: [Job('term', 'Control wird installiert', lambda: 'bash /tmp/fake-inst.sh')]
+            self.run_steps([s])
         elif what == 'progress':
             def fake():
                 for k in range(1, 60):
@@ -412,7 +416,54 @@ class App(Adw.Application):
         self.win.present()
 
 
+class Askpass(Gtk.Application):
+    """Kleines Passwortfenster für sudo (SUDO_ASKPASS). Das Passwort geht nur an sudo, nichts wird gespeichert."""
+    def __init__(self, prompt):
+        super().__init__(flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.prompt, self.code = prompt, 1
+
+    def do_activate(self):
+        Adw.init()
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        win = Gtk.ApplicationWindow(application=self, title='Assistant', default_width=480, resizable=False)
+        win.add_css_class('feder')
+        win.add_css_class('askpass')
+        p2 = Gtk.CssProvider()
+        p2.load_from_data(b'window.feder.askpass { background-image: none; background-color: #F7F9F8; }')
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p2, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_top=28, margin_bottom=24, margin_start=28, margin_end=28)
+        box.append(label('Passwort für die Installation', 'row-name'))
+        box.append(label('Gesicht oder Finger hat nicht geklappt. Gib dein Benutzer-Passwort ein.', 'row-detail', wrap=True))
+        entry = Gtk.PasswordEntry(show_peek_icon=True)
+        box.append(entry)
+        row_ = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER, margin_top=8)
+
+        def finish(ok):
+            if ok:
+                sys.stdout.write(entry.get_text() + '\n')
+                sys.stdout.flush()
+                self.code = 0
+            entry.set_text('')
+            win.destroy()
+        c = button('Abbrechen', 'second', lambda: finish(False), 150)
+        o = button('Bestätigen', 'main', lambda: finish(True), 150)
+        entry.connect('activate', lambda *_: finish(True))
+        row_.append(c)
+        row_.append(o)
+        box.append(row_)
+        win.set_child(box)
+        win.present()
+        entry.grab_focus()
+
+
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] == '--askpass':
+        a = Askpass(sys.argv[2] if len(sys.argv) > 2 else '')
+        a.run([sys.argv[0]])
+        sys.exit(a.code)
     if '--version' in sys.argv:
         print(VERSION)
         sys.exit(0)
