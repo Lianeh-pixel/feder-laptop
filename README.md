@@ -12,6 +12,7 @@ Control schaut dort jeden Abend nach und bietet neue Versionen als Update an.
 | Assistant (richtet Fedora per Knopfdruck oder Schritt für Schritt ein) | `assistant-VERSION-installieren.sh` | `bash assistant-VERSION-installieren.sh` |
 | Printer (Drucker verbinden, Toner, Scannen, Drucken) | `printer-VERSION-installieren.sh` | `bash printer-VERSION-installieren.sh` |
 | Capture (Bildschirm als Bild oder Video, Einzeichnen, Text kopieren) | `capture-VERSION-installieren.sh` | `bash capture-VERSION-installieren.sh` |
+| Files (Dateimanager mit eigenen Ordnerbildern, Startseite, Bildvorschau; Standard für andere Apps) | `files-VERSION-installieren.sh` | `bash files-VERSION-installieren.sh` (baut Files aus dem Fedora-Dateimanager, dauert ein paar Minuten; Entfernen: `sudo dnf remove feder-files`) |
 | Editor (Textdateien öffnen und bearbeiten, ohne Formatierung) | `editor-VERSION-installieren.sh` | `bash editor-VERSION-installieren.sh` |
 
 Die Installer fragen einmal nach dem Passwort (für die Teile, die Administratorrechte brauchen).
