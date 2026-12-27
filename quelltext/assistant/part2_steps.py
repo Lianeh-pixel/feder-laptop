@@ -488,6 +488,56 @@ def dockfarbe_undo():
         return True, ''
     return [Job('user', 'Dock wie vorher', work)]
 
+
+# --- Dock immer ausblenden: kommt nur, wenn die Maus an den unteren Rand geht
+DOCKHIDE_KEYS = {'intellihide': 'false', 'autohide': 'true', 'dock-fixed': 'false'}
+DOCKHIDE_STAND = os.path.join(STATE_DIR, 'dock-ausblenden-vorher.json')
+D2D_PATH = '/org/gnome/shell/extensions/dash-to-dock/'
+
+
+def chk_dockhide():
+    if not ext_installed(DOCK_UUID):
+        return 'wartet'
+    vals = {k: run(['dconf', 'read', D2D_PATH + k], 10)[1].strip() for k in DOCKHIDE_KEYS}
+    # leer = Standardwert (autohide an, dock-fixed aus, intellihide an)
+    ok = vals['intellihide'] == 'false' and vals['autohide'] != 'false' and vals['dock-fixed'] != 'true'
+    return 'ok' if ok else 'offen'
+
+
+def dockhide_jobs():
+    def work():
+        if not os.path.exists(DOCKHIDE_STAND):
+            os.makedirs(STATE_DIR, exist_ok=True)
+            json.dump({k: run(['dconf', 'read', D2D_PATH + k], 10)[1].strip() for k in DOCKHIDE_KEYS},
+                      open(DOCKHIDE_STAND, 'w'))
+        for k, v in DOCKHIDE_KEYS.items():
+            run(['dconf', 'write', D2D_PATH + k, v], 10)
+        # einmal aus- und einschalten, damit das Dock die Einstellung sicher übernimmt
+        run(['gnome-extensions', 'disable', DOCK_UUID], 10)
+        time.sleep(2)
+        run(['gnome-extensions', 'enable', DOCK_UUID], 10)
+        return True, ''
+    return [Job('user', 'Dock wird auf Ausblenden gestellt', work)]
+
+
+def dockhide_undo():
+    def work():
+        try:
+            old = json.load(open(DOCKHIDE_STAND))
+        except (OSError, ValueError):
+            old = {}
+        for k in DOCKHIDE_KEYS:
+            if old.get(k):
+                run(['dconf', 'write', D2D_PATH + k, old[k]], 10)
+            else:
+                run(['dconf', 'reset', D2D_PATH + k], 10)
+        try:
+            os.remove(DOCKHIDE_STAND)
+        except OSError:
+            pass
+        return True, ''
+    return [Job('user', 'Dock wie vorher', work)]
+
 # --- einzelne Prüfungen
 
 def chk_updates():
@@ -945,6 +995,11 @@ def build_steps():
              chk_cursor, assist='mauszeiger'))
     add(Step('papirus', 'Aussehen', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus))
     add(ext_step('dock', 'Dash to Dock', 'dash-to-dock@micxgx.gmail.com', 'Zeigt die Apps dauerhaft in einem Dock.'))
+    st = Step('dockhide', 'Aussehen', 'Dock immer ausblenden', 'A',
+              'Das Dock ist versteckt und kommt nur, wenn du mit der Maus an den unteren Rand gehst.',
+              chk_dockhide, dockhide_jobs)
+    st.undo = dockhide_undo
+    add(st)
     st = Step('dockfarbe', 'Aussehen', 'Dock passend zum Bild', 'A',
               'Bei hellem Hintergrundbild wird das Dock weiß durchscheinend, bei dunklem bleibt es, wie es ist. Wechselt auch mit der Diashow.',
               chk_dockfarbe, dockfarbe_jobs)
@@ -979,7 +1034,7 @@ def build_steps():
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
 # Erledigte Schritte, die man später noch anpassen möchte: zeigen „Ändern“ statt nur einen Haken
 CHANGEABLE = {'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild', 'anmeldebild'}
-WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Anwendungen', 'dockzahlen': 'Aussehen', 'dockfarbe': 'Aussehen'}
+WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Anwendungen', 'dockzahlen': 'Aussehen', 'dockfarbe': 'Aussehen', 'dockhide': 'Aussehen'}
 
 CATS = ['System', 'Anmeldung', 'Anwendungen', 'Cloud', 'Aussehen']
 
@@ -1013,4 +1068,4 @@ TEST_STATUS = {
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen',
-    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
