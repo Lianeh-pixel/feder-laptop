@@ -798,7 +798,6 @@ def build_steps():
     add(Step('dockzahlen', 'Aussehen', 'Keine Zahlen am Dock', 'A',
              'Blendet die Zahlen-Blasen an den App-Symbolen im Dock aus. Benachrichtigungen kommen weiter.',
              chk_dock_badges, job_dock_badges))
-    add(ext_step('ecken', 'Runde Fensterecken', 'rounded-window-corners@fxgn', 'Gibt allen Fenstern runde Ecken.'))
     add(ext_step('perfection', 'Just Perfection', 'just-perfection-desktop@just-perfection',
                  'Blendet Teile der Oberfläche aus, die du nicht brauchst.'))
     add(ext_step('quick', 'Quick Settings Tweaks', 'quick-settings-tweaks@qwreey',
@@ -849,7 +848,7 @@ TEST_STATUS = {
     'wecken': 'testen', 'finger': 'ok', 'gesicht': 'ok', 'bitwarden': 'ok', 'brave': 'ok', 'claude': 'ok',
     'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
-    'hintergrund': 'offen', 'diashow': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
+    'hintergrund': 'offen', 'diashow': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen',
     'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
