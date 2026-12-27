@@ -526,7 +526,6 @@ def build_steps():
                  'Fenster rasten in festen Bereichen ein, zum Beispiel drei Spalten, nur wenn es passt.'))
     add(Step('uhr', 'Aussehen', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock))
     add(manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar))
-    add(manual_step('warnton', 'Warnton', 'Du wählst einen neuen Warnton.'))
     add(manual_step('symbole', 'Einzelne App-Symbole', 'Du tauschst die Symbole einzelner Apps mit dem Menü-Editor „Main Menu“.'))
     add(manual_step('anmeldebild', 'Anmeldebildschirm',
                     'Eigenes Bild am Anmeldebildschirm mit „Login Manager Settings“, vorsichtig, weil dort auch FaceID läuft.'))
@@ -552,8 +551,6 @@ MANUAL = {
     'profilbild': ('Wähl in den Einstellungen ein Bild für dein Konto', 'Einstellungen öffnen',
                    lambda: settings_panel('system users', 'users')),
     'drucker': ('Verbinde deinen Drucker und druck eine Testseite', 'Printer öffnen', lambda: open_printer()),
-    'warnton': ('Wähl in den Einstellungen unter Klang einen Warnton', 'Einstellungen öffnen',
-                lambda: settings_panel('sound')),
     'symbole': ('Tausch in „Main Menu“ die Symbole, die du ändern willst', 'Main Menu öffnen',
                 'page.codeberg.libre_menu_editor.LibreMenuEditor'),
     'anmeldebild': ('Wähl in „Login Manager Settings“ ein Bild für die Anmeldung', 'Öffnen',
@@ -571,5 +568,5 @@ TEST_STATUS = {
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
-    'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
+    'symbole': 'offen', 'anmeldebild': 'offen',
     'akku': 'offen', 'capture': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
