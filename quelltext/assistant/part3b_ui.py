@@ -116,11 +116,20 @@ class Window(Adw.ApplicationWindow):
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=200)
         overlay = Gtk.Overlay(child=self.stack)
         self.overlay = overlay
-        close = Gtk.Button(tooltip_text='Fenster schließen', halign=Gtk.Align.END, valign=Gtk.Align.START, margin_end=24, margin_top=22)
+        # Minimieren + Schließen: eigene Knöpfe, damit Minimieren nicht von GNOMEs Titelleisten-Einstellung abhängt.
+        # Sie liegen immer ganz oben (auch über der Passwortkarte); Arbeit läuft beim Minimieren weiter.
+        self.winbtns = Gtk.Box(spacing=4, halign=Gtk.Align.END, valign=Gtk.Align.START, margin_end=24, margin_top=22)
+        mini = Gtk.Button(tooltip_text='Minimieren')
+        mini.set_child(icon('minimize', TEXT, 18))
+        mini.add_css_class('flatglyph')
+        mini.connect('clicked', lambda *_: self.minimize())
+        close = Gtk.Button(tooltip_text='Fenster schließen')
         close.set_child(icon('close', TEXT, 18))
         close.add_css_class('flatglyph')
         close.connect('clicked', lambda *_: self.close())
-        overlay.add_overlay(close)
+        self.winbtns.append(mini)
+        self.winbtns.append(close)
+        overlay.add_overlay(self.winbtns)
         self.set_content(Gtk.WindowHandle(child=overlay))
         self.connect('notify::is-active', self.on_active)
         self.build_home()
@@ -203,6 +212,8 @@ class Window(Adw.ApplicationWindow):
         dim.append(card)
         card.set_hexpand(True)
         self.overlay.add_overlay(dim)
+        self.overlay.remove_overlay(self.winbtns)  # Fensterknöpfe wieder nach oben, Minimieren geht auch jetzt
+        self.overlay.add_overlay(self.winbtns)
         entry.grab_focus()
         return False
 

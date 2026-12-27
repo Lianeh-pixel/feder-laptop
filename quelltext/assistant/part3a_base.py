@@ -82,6 +82,7 @@ textview.logview, textview.logview text { background-color: transparent; color: 
 GLYPHS = {
     'back': '<path d="M15 6l-6 6 6 6"/>',
     'close': '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    'minimize': '<path d="M6.5 16.5h11"/>',
     'check': '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     'cross': '<path d="M7 7l10 10M17 7L7 17"/>',
     'chev': '<path d="M9.5 6l6 6-6 6"/>',
@@ -100,7 +101,7 @@ GLYPHS = {
     'trash': '<path d="M5 7h14M10 7V5h4v2M7 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h5.4a1.5 1.5 0 0 0 1.5-1.4L17 7M10.5 11v6M13.5 11v6"/>',
     'finger': '<path d="M7 18c.7-2 1-4 1-6a4 4 0 0 1 8 0c0 2.4-.4 4.7-1.2 6.8M11 19.5c.7-2.3 1-4.7 1-7.5"/><path d="M5.5 9a7 7 0 0 1 13 0"/>',
 }
-WIDTH = {'check': 2, 'cross': 2, 'back': 2, 'close': 1.8, 'chev': 1.8, 'out': 1.8}
+WIDTH = {'check': 2, 'cross': 2, 'back': 2, 'close': 1.8, 'minimize': 1.8, 'chev': 1.8, 'out': 1.8}
 PROBLEM_GLYPH = {'hidrive': 'cloud', 'camera': 'camera', 'monitors': 'monitor', 'power': 'battery', 'finger': 'finger'}
 
 _textures = {}
