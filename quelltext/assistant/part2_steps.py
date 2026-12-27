@@ -318,6 +318,31 @@ def chk_recovery():
     return 'ok' if marked('wiederherstellung') else 'offen'
 
 
+KEYS = 'org.gnome.shell.keybindings'
+
+
+def chk_recording():
+    v = gget(KEYS, 'show-screen-recording-ui')
+    if v is None:
+        return 'hide'
+    return 'ok' if '<Ctrl>Print' in v else 'offen'
+
+
+def job_recording():
+    def w():
+        return gset(KEYS, 'show-screen-recording-ui', "['<Ctrl>Print', '<Ctrl><Shift><Alt>R']"), ''
+    return [Job('user', 'Tastenkürzel wird eingerichtet', w)]
+
+
+def chk_batpct():
+    return 'ok' if gget('org.gnome.desktop.interface', 'show-battery-percentage') == 'true' else 'offen'
+
+
+def job_batpct():
+    return [Job('user', 'Akku in Prozent wird eingeschaltet',
+                lambda: (gset('org.gnome.desktop.interface', 'show-battery-percentage', 'true'), ''))]
+
+
 def claude_job():
     def w():
         f = download('https://github.com/ajithakdev/claude-desktop-rpm/releases/latest/download/claude-desktop-rpm.sh',
@@ -354,6 +379,9 @@ def build_steps():
              'Ein zweiter, langer Schlüssel für die Festplatte, falls du das Passwort vergisst. Du bewahrst ihn in Bitwarden auf.',
              chk_recovery, assist='wiederherstellung'))
     add(Step('inter', 'System', 'Schrift Inter', 'A', 'Installiert die Schrift Inter, die alle Feder-Apps nutzen, und stellt sie ein.', chk_inter, job_inter))
+    add(Step('aufnahme', 'System', 'Bildschirm aufnehmen', 'A',
+             'Strg + Druck startet eine Bildschirmaufnahme als Video, den Bereich ziehst du mit der Maus auf.',
+             chk_recording, job_recording))
     add(Step('drucker', 'System', 'Drucker', 'S', 'Du verbindest deinen Drucker in Printer und druckst eine Testseite. Ohne Printer öffnen sich die Einstellungen.', chk_drucker,
              assist='manuell'))
     # nur Laptop
@@ -366,6 +394,8 @@ def build_steps():
                  lambda: [Job('root', 'Zuklappen wird eingestellt', ['lid-docked'])], sub='Laptop'))
         add(Step('wecken', 'System', 'Wecken am Dock', 'S',
                  'Weckt den zugeklappten Laptop, sobald du ihn am Dock ansteckst, und testet das mit dir.', chk_wake, assist='wecken', sub='Laptop'))
+        add(Step('akkuprozent', 'System', 'Akku in Prozent', 'A', 'Zeigt oben neben dem Akku-Symbol den Ladestand in Prozent.',
+                 chk_batpct, job_batpct, sub='Laptop'))
         add(Step('akku', 'System', 'Akku schonen', 'A',
                  'Lädt den Akku nicht ganz voll, damit er länger hält. Nur, wenn dein Laptop das anbietet.', chk_akku, job_akku, sub='Laptop'))
     # Anmeldung
@@ -481,4 +511,4 @@ TEST_STATUS = {
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'burn': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
     'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
-    'akku': 'offen', 'wiederherstellung': 'offen', 'drucker': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'aufnahme': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'drucker': 'offen', 'printer': 'offen', 'tiling': 'offen'}
