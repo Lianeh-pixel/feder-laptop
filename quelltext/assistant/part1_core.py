@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.0.46'
+VERSION = '1.0.47'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -258,7 +258,7 @@ def marked(key):
     return STATE.get('erledigt', {}).get(key)
 
 
-# ---------------------------------------------------------------- Profil in der Cloud (ohne Passwörter)
+# ---------------------------------------------------------------- Profil (nur lokal; Sichern/Laden nur auf Wunsch)
 
 def cloud_dirs():
     """Eingebundene Clouds: Ordner, die ein rclone-Mount-Dienst des Assistant oder von früher bereitstellt."""
@@ -289,40 +289,56 @@ def cloud_dirs():
     return found
 
 
-def profile_path():
+def old_cloud_profile():
+    """Profil, das Assistant bis 1.0.46 in <Cloud>/Assistant/ abgelegt hat. Wird nur gelesen, nie angelegt."""
     for remote, path, unit, sub in cloud_dirs():
-        if os.path.ismount(path):
-            return os.path.join(path, 'Assistant', PROFILE_NAME)
+        p = os.path.join(path, 'Assistant', PROFILE_NAME)
+        if os.path.ismount(path) and os.path.isfile(p):
+            return p
     return None
 
 
 def save_profile():
-    p = profile_path()
-    if not p:
-        return
-    data = {'version': 1, 'gespeichert': time.strftime('%Y-%m-%d %H:%M'),
+    """Der Stand liegt nur noch lokal (stand.json). Assistant legt in der Cloud nichts mehr an (Lia, 27.12.2026)."""
+    return
+
+
+def profile_data():
+    return {'version': 1, 'gespeichert': time.strftime('%Y-%m-%d %H:%M'),
             'erledigt': STATE.get('erledigt', {}), 'wahl': STATE.get('wahl', {})}
-    try:
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, 'w') as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-    except OSError as e:
-        log(f'Profil nicht gespeichert: {e}')
+
+
+def export_profile(path):
+    """Nur auf Wunsch: Profil (ohne Passwörter) an einen selbst gewählten Ort speichern."""
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(profile_data(), f, indent=2, ensure_ascii=False)
+
+
+def import_profile(path, replace=True):
+    with open(path, encoding='utf-8') as f:
+        data = json.load(f)
+    for k, v in data.get('wahl', {}).items():
+        if replace:
+            STATE.setdefault('wahl', {})[k] = v
+        else:
+            STATE.setdefault('wahl', {}).setdefault(k, v)
+    save_state(STATE)
 
 
 def load_profile():
-    """Auf einem neuen Rechner: Wahl aus dem Profil übernehmen (Mauszeiger, Tastatur-Antwort …)."""
-    p = profile_path()
-    if not p or not os.path.exists(p):
+    """Einmalig: Wahl aus dem alten Cloud-Profil lokal übernehmen. Der Ordner bleibt unangetastet."""
+    if STATE.get('cloud-profil-uebernommen'):
+        return False
+    p = old_cloud_profile()
+    if not p:
         return False
     try:
-        with open(p) as f:
-            data = json.load(f)
+        import_profile(p, replace=False)
     except (OSError, ValueError):
         return False
-    for k, v in data.get('wahl', {}).items():
-        STATE.setdefault('wahl', {}).setdefault(k, v)
+    STATE['cloud-profil-uebernommen'] = True
     save_state(STATE)
+    log(f'Altes Profil aus der Cloud lokal übernommen: {p}')
     return True
 
 

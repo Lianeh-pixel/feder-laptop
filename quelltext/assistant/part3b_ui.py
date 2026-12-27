@@ -335,8 +335,45 @@ class Window(Adw.ApplicationWindow):
             tiles.append(b)
             self.tiles[cat] = s
         p.body.append(tiles)
+        prow = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER, margin_top=22)
+        for txt, fn in (('Profil sichern', self.profile_save), ('Profil laden', self.profile_load)):
+            lb = Gtk.Button(label=txt, tooltip_text='Deine Auswahl (ohne Passwörter) als Datei, z. B. für einen neuen Rechner')
+            lb.add_css_class('openlink')
+            lb.connect('clicked', lambda *_b, f=fn: f())
+            prow.append(lb)
+        p.body.append(prow)
         p.buttons(button('Alle Schritte', 'main', lambda: self.show_steps(self.tab)))
         self.put('home', p)
+
+    def profile_save(self):
+        d = Gtk.FileDialog(title='Profil sichern', initial_name=PROFILE_NAME)
+
+        def done(dlg, res):
+            try:
+                f = dlg.save_finish(res)
+            except GLib.Error:
+                return
+            try:
+                export_profile(f.get_path())
+                self.h_sub.set_label('Profil gespeichert: ' + os.path.basename(f.get_path()))
+            except OSError as e:
+                self.h_sub.set_label(f'Profil nicht gespeichert: {e.strerror}')
+        d.save(self, None, done)
+
+    def profile_load(self):
+        d = Gtk.FileDialog(title='Profil laden')
+
+        def done(dlg, res):
+            try:
+                f = dlg.open_finish(res)
+            except GLib.Error:
+                return
+            try:
+                import_profile(f.get_path())
+                self.refresh()
+            except (OSError, ValueError):
+                self.h_sub.set_label('Diese Datei ist kein Assistant-Profil')
+        d.open(self, None, done)
 
     def update_home(self):
         if not self.checked:
@@ -634,7 +671,7 @@ class Window(Adw.ApplicationWindow):
             n = len(steps)
             p.heading('Erledigt' if n == 1 else 'Alles erledigt',
                       'Den Rest erledigt das Terminal, das sich gerade geöffnet hat' if term else
-                      ('Profil in der Cloud gespeichert' if profile_path() else ''), top=26)
+                      '', top=26)
         # je Schritt eine Zeile: geklappt, nicht geklappt (mit Grund) oder im Terminal
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, halign=Gtk.Align.CENTER)
         box.set_margin_top(22)
