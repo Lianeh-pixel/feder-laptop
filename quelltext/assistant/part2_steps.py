@@ -470,6 +470,10 @@ def build_steps():
              chk_app(None, ('claude-desktop',), ('claude-desktop', 'claude-desktop-rpm')), claude_job, open_cmd=['claude-desktop']))
     add(Step('discord', A, 'Discord', 'L', 'Chat und Sprache.', chk_app('com.discordapp.Discord', ('discord',)),
              lambda: flatpak_job('com.discordapp.Discord', 'Discord'), open_cmd=open_flatpak('com.discordapp.Discord')))
+    add(Step('capture', A, 'Feder Capture', 'L',
+             'Bildschirmfotos und Videos, mit Einzeichnen und Texterkennung. Kürzel: Strg+Alt+S Bereich, Strg+Alt+R Video, Strg+Alt+F Fenster.',
+             chk_cmd('feder-capture'), lambda: feder_term_job('Capture', r'^capture-([0-9.]+)-installieren\.sh$'),
+             open_cmd=['feder-capture']))
     add(Step('control', A, 'Feder Control', 'L',
              'Updates, Geräte, Rollback und dein Bitwarden-Server. Den Server richtest du später direkt in Control ein.',
              chk_cmd('feder-control'), lambda: feder_term_job('Control', r'^control-([0-9.]+)-installieren\.sh$'),
@@ -566,4 +570,4 @@ TEST_STATUS = {
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'burn': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
     'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
-    'akku': 'offen', 'autostart': 'offen', 'aufnahme': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'drucker': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'autostart': 'offen', 'aufnahme': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'drucker': 'offen', 'printer': 'offen', 'tiling': 'offen'}
