@@ -418,6 +418,11 @@ class Window(Adw.ApplicationWindow):
                 b.add_css_class('openlink')
                 b.connect('clicked', lambda *_: start(s.open_cmd))
                 right.append(b)
+            if s.id in CHANGEABLE:
+                b = Gtk.Button(label='Ändern', tooltip_text='Erledigt. Hier kannst du die Einstellung später anpassen.')
+                b.add_css_class('openlink')
+                b.connect('clicked', lambda *_: self.start_assist(s))
+                right.append(b)
             if getattr(s, 'undo', None):
                 b = Gtk.Button(label='Zurück', tooltip_text='Macht diesen Schritt rückgängig')
                 b.add_css_class('openlink')

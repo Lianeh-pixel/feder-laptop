@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.0.34'
+VERSION = '1.0.35'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -413,8 +413,9 @@ def ext_installed(uuid):
 def ext_enabled(uuid):
     if TEST:
         return False
-    code, out = run(['gnome-extensions', 'info', uuid], 10)
-    return code == 0 and re.search(r'(Zustand|State):\s*(ACTIVE|ENABLED|AKTIV)', out, re.I) is not None
+    # Sprachunabhängig: Liste der eingeschalteten Erweiterungen (die Info-Ausgabe ist übersetzt)
+    code, out = run(['env', 'LC_ALL=C', 'gnome-extensions', 'list', '--enabled'], 10)
+    return code == 0 and uuid in out.split()
 
 
 def ext_available(uuid):

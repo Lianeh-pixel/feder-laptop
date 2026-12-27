@@ -817,6 +817,8 @@ def build_steps():
 
 
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
+# Erledigte Schritte, die man später noch anpassen möchte: zeigen „Ändern“ statt nur einen Haken
+CHANGEABLE = {'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild', 'anmeldebild'}
 WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Anwendungen', 'dockzahlen': 'Aussehen'}
 
 CATS = ['System', 'Anmeldung', 'Anwendungen', 'Cloud', 'Aussehen']
@@ -848,7 +850,7 @@ TEST_STATUS = {
     'wecken': 'testen', 'finger': 'ok', 'gesicht': 'ok', 'bitwarden': 'ok', 'brave': 'ok', 'claude': 'ok',
     'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
-    'hintergrund': 'offen', 'diashow': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen',
+    'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen',
     'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
