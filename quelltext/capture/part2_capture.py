@@ -124,7 +124,7 @@ class Recorder:
             self.finish(True)
         elif msg.type == Gst.MessageType.ERROR:
             err, dbg = msg.parse_error()
-            print('Video-Fehler:', err.message, dbg, file=sys.stderr)
+            log('Video-Fehler:', err.message, dbg)
             self.finish(False, err.message)
 
     def stop(self):
@@ -317,10 +317,7 @@ class Overlay:
             cr.get_source().set_filter(cairo.FILTER_GOOD)
             cr.paint()
             cr.restore()
-        else:
-            cr.set_source_rgb(.17, .37, .39)
-            cr.paint()
-        cr.set_source_rgba(.04, .08, .09, .45)
+        cr.set_source_rgba(.04, .08, .09, .45 if self.surface else .3)
         cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
         cr.rectangle(0, 0, w, h)
         if self.sel and self.sel[0] == i:

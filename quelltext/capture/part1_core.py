@@ -14,7 +14,7 @@ from gi.repository import Gtk, Adw, GLib, Gio, Gdk, GObject, Pango, PangoCairo, 
 import cairo
 
 APP_ID = 'io.github.lianehpixel.FederCapture'
-VERSION = '1.0.2'
+VERSION = '1.0.3'
 HOME = os.path.expanduser('~')
 CONF_DIR = os.path.join(HOME, '.config', 'feder-capture')
 CONF_FILE = os.path.join(CONF_DIR, 'einstellungen.json')
@@ -262,6 +262,34 @@ def recent_captures(n=4):
     return files[:n]
 
 
+LOG_FILE = os.path.join(CACHE_DIR, 'protokoll.log')
+
+
+def log(*parts):
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with open(LOG_FILE, 'a') as f:
+            f.write(datetime.datetime.now().strftime('%d.%m. %H:%M:%S ') + ' '.join(str(p) for p in parts) + '\n')
+    except OSError:
+        pass
+
+
+def setup_log():
+    """Fehler und Ablauf in ~/.cache/feder-capture/protokoll.log (höchstens ca. 200 KB)."""
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > 200000:
+            os.replace(LOG_FILE, LOG_FILE + '.alt')
+        sys.stderr = open(LOG_FILE, 'a', buffering=1)
+    except OSError:
+        pass
+
+    def hook(t, v, tb):
+        import traceback
+        log('FEHLER:', ''.join(traceback.format_exception(t, v, tb)))
+    sys.excepthook = hook
+
+
 def run(cmd, timeout=60, inp=None):
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, input=inp)
@@ -467,6 +495,7 @@ class Portal:
         def on_resp(conn, sender, path, iface_, signal, params):
             conn.signal_unsubscribe(sub[0])
             code, results = params.unpack()
+            log('Portal-Antwort', method, code, {k: v for k, v in results.items() if k != 'restore_token'})
             on_done(code, results)
         sub[0] = self.bus.signal_subscribe(PORTAL, 'org.freedesktop.portal.Request', 'Response', handle, None,
                                            Gio.DBusSignalFlags.NONE, on_resp)
@@ -476,7 +505,9 @@ class Portal:
                 conn.call_finish(res)
             except GLib.Error as e:
                 conn.signal_unsubscribe(sub[0])
+                log('Portal-Fehler', method, e.message)
                 on_done(3, {'error': e.message})
+        log('Portal-Anfrage', method)
         self.bus.call(PORTAL, PORTAL_PATH, iface, method, args_fn(tok), None, Gio.DBusCallFlags.NONE, -1, None, called)
 
     def screenshot(self, interactive, on_done):

@@ -47,6 +47,7 @@ class App(Adw.Application):
             cmdline.print_literal(f'Capture {VERSION}\n')
             return 0
         arg = next((a for a in args if a.startswith('--')), '')
+        log('Befehl', arg or '(Fenster)')
         if arg == '--bearbeiten' and len(args) > 1:
             self.window().open_editor(args[args.index('--bearbeiten') + 1])
         elif arg == '--hintergrund':
@@ -163,24 +164,38 @@ class App(Adw.Application):
             waiting['on'] = False
             if not path:
                 self.overlay = None
-                self.restore_windows()
-                if err != 'abgebrochen':
-                    self.notify('fehler', 'Aufnahme nicht möglich', 'GNOME hat kein Bildschirmbild geliefert.')
+                if err == 'abgebrochen':
+                    self.restore_windows()
+                    return
+                # GNOME gibt kein stilles Bildschirmbild heraus: dann GNOMEs eigene Auswahl benutzen
+                log('Stilles Bildschirmbild abgelehnt:', err, '- nehme GNOME-Auswahl')
+                self.overlay = True
+                self.window_shot(0, text=(kind == 'text'))
                 return
             self.shot = path
             self.overlay = Overlay(self, path, kind, area, self.on_selected)
+        if kind == 'video':  # Video braucht kein Standbild: Bereich direkt über dem echten Bildschirm wählen
+            waiting['on'] = False
+            self.shot = None
+            self.overlay = Overlay(self, None, kind, area, self.on_selected)
+            return
         GLib.timeout_add(180 if self.hidden_for_shot else 0, lambda: (self.portal.screenshot(False, got), False)[1])
 
-    def window_shot(self, delay):
+    def window_shot(self, delay, text=False):
         def got(path, err):
             self.overlay = None
             if not path:
                 self.restore_windows()
+                if err != 'abgebrochen':
+                    self.notify('fehler', 'Aufnahme nicht möglich', f'GNOME hat kein Bild geliefert ({err}).')
                 return
             dest = capture_path()
             shutil.copy(path, dest)
             self.remove_portal_file(path)
-            self.finish_image(dest, None)
+            if text:
+                self.after_crop('text', dest, None)
+            else:
+                self.finish_image(dest, None)
         GLib.timeout_add(max(1, delay * 1000), lambda: (self.portal.screenshot(True, got), False)[1])
 
     def remove_portal_file(self, path):
@@ -272,6 +287,7 @@ class App(Adw.Application):
 
     # ---------- Video
     def on_video(self, state, info):
+        log('Video', state, info or '')
         if state == 'laeuft':
             n = Gio.Notification.new('Video läuft')
             keys = accel_text(self.conf['kuerzel'].get('video', ''))
@@ -412,6 +428,7 @@ class App(Adw.Application):
             Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(os.path.dirname(path)).get_uri(), None)
 
     def notify(self, nid, title, body):
+        log('Meldung', title, '-', body)
         n = Gio.Notification.new(title)
         n.set_body(body)
         self.send_notification(nid, n)
@@ -485,5 +502,7 @@ if __name__ == '__main__':
         set_autostart(False)
         sys.exit(0)
     if not TEST:
+        setup_log()
+        log('Start', VERSION, ' '.join(sys.argv[1:]))
         first_run()
     sys.exit(App().run(sys.argv))
