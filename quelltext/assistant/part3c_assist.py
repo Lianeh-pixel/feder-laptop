@@ -455,9 +455,25 @@ class App(Adw.Application):
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
     def do_activate(self):
+        if self.win and not self.win.busy and self.newer_on_disk():
+            # Assistant wurde aktualisiert, während das alte Fenster noch lief: neue Fassung starten statt der alten
+            log('Neue Fassung installiert, Assistant startet neu')
+            os.execv(sys.executable, [sys.executable, self.newer_on_disk()])
         if not self.win:
             self.win = Window(self)
         self.win.present()
+
+    @staticmethod
+    def newer_on_disk():
+        path = os.path.join(HOME, '.local', 'bin', 'feder-assistant')
+        try:
+            with open(path, encoding='utf-8') as f:
+                for line in f:
+                    if line.startswith('VERSION = '):
+                        return path if line.split("'")[1] != VERSION else None
+        except (OSError, IndexError):
+            pass
+        return None
 
 
 class Askpass(Gtk.Application):

@@ -1012,6 +1012,44 @@ def chk_recovery():
     return 'ok' if os.path.exists(RECOVERY_STAMP) else 'offen'
 
 
+SB_VAR = '/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d0-aa0d-00e098032b8c'
+
+
+def secureboot_state():
+    """True = an, False = aus, None = kein UEFI (dann gibt es nichts einzuschalten)."""
+    if not os.path.isdir('/sys/firmware/efi'):
+        return None
+    try:
+        return open(SB_VAR, 'rb').read()[-1] == 1
+    except (OSError, IndexError):
+        code, out = run(['mokutil', '--sb-state'], 10)
+        return 'enabled' in out.lower() if code == 0 else False
+
+
+def chk_secureboot():
+    st = secureboot_state()
+    return 'hide' if st is None else ('ok' if st else 'offen')
+
+
+def secureboot_blockers():
+    """Geladene Kernelmodule, die mit Secure Boot nicht mehr laden würden (fremd und nicht von Fedora signiert)."""
+    bad = []
+    try:
+        mods = [l.split()[0] for l in open('/proc/modules')]
+    except OSError:
+        return bad
+    for m in mods:
+        try:
+            taint = open(f'/sys/module/{m}/taint').read().strip()
+        except OSError:
+            taint = ''
+        if 'O' in taint or 'E' in taint:  # O = fremdes Modul, E = unsigniert
+            code, signer = run(['modinfo', '-F', 'signer', m], 10)
+            if 'fedora' not in signer.lower():
+                bad.append(m)
+    return bad
+
+
 KEYS = 'org.gnome.shell.keybindings'
 
 
@@ -1149,6 +1187,9 @@ def build_steps():
     add(Step('wiederherstellung', 'System', 'Wiederherstellungsschlüssel', 'S',
              'Ein zweiter, langer Schlüssel für die Festplatte, falls du das Passwort vergisst. Du bewahrst ihn in Bitwarden auf.',
              chk_recovery, assist='wiederherstellung'))
+    add(Step('secureboot', 'System', 'Secure Boot', 'S',
+             'Schützt den Start vor fremder Software. Einschalten geht nur im BIOS, Assistant prüft vorher und zeigt dir jeden Schritt.',
+             chk_secureboot, assist='secureboot'))
     add(Step('inter', 'System', 'Schrift Inter', 'A', 'Installiert die Schrift Inter, die alle Feder-Apps nutzen, und stellt sie ein.', chk_inter, job_inter))
     # nur Laptop
     if is_laptop():
@@ -1316,4 +1357,4 @@ TEST_STATUS = {
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen',
-    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'printer': 'offen', 'tiling': 'offen'}

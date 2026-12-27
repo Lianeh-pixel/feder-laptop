@@ -83,6 +83,7 @@ GLYPHS = {
     'back': '<path d="M15 6l-6 6 6 6"/>',
     'close': '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
     'minimize': '<path d="M6.5 12h11"/>',
+    'shield': '<path d="M12 3.5l7 2.8v5.2c0 4.3-2.9 7.8-7 9-4.1-1.2-7-4.7-7-9V6.3z"/><path d="M9 12l2.2 2.2L15.2 10"/>',
     'check': '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     'cross': '<path d="M7 7l10 10M17 7L7 17"/>',
     'chev': '<path d="M9.5 6l6 6-6 6"/>',

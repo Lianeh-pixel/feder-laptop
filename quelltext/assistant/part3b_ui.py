@@ -665,7 +665,7 @@ class Window(Adw.ApplicationWindow):
     def start_assist(self, s):
         {'tastatur': self.a_keyboard, 'wecken': self.a_wake, 'finger': self.a_finger, 'gesicht': self.a_face,
          'bitwarden': self.a_bitwarden, 'cloud': self.a_cloud, 'mauszeiger': self.a_cursor,
-         'verschluesseln': self.a_encrypt, 'wiederherstellung': self.a_recovery, 'autostart': self.a_autostart, 'diashow': self.a_diashow}.get(s.assist, lambda: self.a_manual(s))()
+         'verschluesseln': self.a_encrypt, 'wiederherstellung': self.a_recovery, 'autostart': self.a_autostart, 'diashow': self.a_diashow, 'secureboot': self.a_secureboot}.get(s.assist, lambda: self.a_manual(s))()
 
     def assist_page(self, glyph, color, tag, title, sub='', ring_steps=None, back='steps'):
         p = Page(self, back=back)
@@ -960,6 +960,55 @@ class Window(Adw.ApplicationWindow):
             p.buttons(button('Terminal öffnen', 'second', open_term, 236), button('Weiter', 'main', second, 236))
             self.put('assist', p)
         first()
+
+    def a_secureboot(self):
+        """Secure Boot lässt sich nur im BIOS einschalten: prüfen, Anleitung, Neustart ins BIOS erst nach Bestätigung."""
+        s = self.step('secureboot')
+        if secureboot_state():
+            p = self.assist_page('shield', GREEN, 'Secure Boot', 'Secure Boot ist eingeschaltet',
+                                 'Unter Einstellungen → Datenschutz und Sicherheit → Gerätesicherheit sollte die Warnung jetzt weg sein.')
+            p.buttons(button('Fertig', 'main', lambda: (s.check(), self.go('steps')), 236))
+            self.put('assist', p)
+            return
+        bad = secureboot_blockers()
+        if bad:
+            p = self.assist_page('shield', RASP, 'Secure Boot · Prüfung', 'Noch nicht einschalten',
+                                 'Diese Treiber würden mit Secure Boot nicht mehr laden: ' + ', '.join(bad) +
+                                 '. Frag zuerst Claude, wie es mit ihnen weitergeht.', ring_steps=(1, 3))
+            p.buttons(button('Zurück', 'main', lambda: self.go('steps'), 236))
+            self.put('assist', p)
+            return
+
+        def third():
+            q = self.assist_page('power', OCHER, 'Secure Boot · Schritt 3 von 3', 'Jetzt ins BIOS neu starten?',
+                                 'Speichere vorher alles, was offen ist. Der Laptop startet sofort neu und öffnet das BIOS. '
+                                 'Startet Fedora danach nicht: Secure Boot im BIOS wieder ausschalten.', ring_steps=(3, 3))
+
+            def reboot():
+                code, out = run(['systemctl', 'reboot', '--firmware-setup'], 30)
+                if code != 0:
+                    log(f'Neustart ins BIOS: {out.strip()}')
+                    e = self.assist_page('power', RASP, 'Secure Boot', 'Neustart ins BIOS hat nicht geklappt',
+                                         'Starte neu und drück beim Lenovo-Logo F2 (oder Fn+F2).', ring_steps=(3, 3))
+                    e.buttons(button('Zurück', 'main', lambda: self.go('steps'), 236))
+                    self.put('assist3', e)
+            q.buttons(button('Abbrechen', 'second', lambda: self.go('steps'), 236),
+                      button('Ins BIOS neu starten', 'main', reboot, 236))
+            self.put('assist3', q)
+
+        def second():
+            q = self.assist_page('shield', PETROL, 'Secure Boot · Schritt 2 von 3', 'So geht es im BIOS',
+                                 'Reiter „Security“ → „Secure Boot“ auf Enabled. Gibt es „Allow Microsoft 3rd Party UEFI CA“, '
+                                 'ebenfalls einschalten. Nichts mit „Clear“ oder „Keys“ ändern. Mit F10 speichern. '
+                                 'Merk dir das oder fotografier es mit dem Handy.', ring_steps=(2, 3))
+            q.buttons(button('Abbrechen', 'second', lambda: self.go('steps'), 236), button('Verstanden', 'main', third, 236))
+            self.put('assist2', q)
+
+        p = self.assist_page('shield', GREEN, 'Secure Boot · Schritt 1 von 3', 'Prüfung bestanden',
+                             'Secure Boot ist aus, und alle Treiber sind von Fedora signiert. Der Ruhezustand bleibt danach '
+                             'normalerweise gesperrt, die Bereitschaft geht weiter.', ring_steps=(1, 3))
+        p.buttons(button('Abbrechen', 'second', lambda: self.go('steps'), 236), button('Weiter', 'main', second, 236))
+        self.put('assist', p)
 
     def a_manual(self, s):
         title, btn, action = MANUAL.get(s.id, (s.explain, 'Öffnen', None))
