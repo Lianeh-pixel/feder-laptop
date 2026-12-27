@@ -36,6 +36,17 @@ APPS = {
     "Steam": ("Steam", ["steam", "com.valvesoftware.Steam"], ["Steam"]),
     "Schriften": ("Schriften", ["org.gnome.font-viewer"], ["Schriften", "Schriftarten", "Fonts"]),
 }
+# Web-Apps: Kennung UND Name zählen, weil es dieselbe App auch direkt aus Brave geben kann
+WEB = {
+    "YouTube": ("YouTube", ["feder-web-youtube"], ["YouTube"]),
+    "Crunchyroll": ("Crunchyroll", ["feder-web-crunchyroll"], ["Crunchyroll"]),
+    "Netflix": ("Netflix", ["feder-web-netflix"], ["Netflix"]),
+    "Prime Video": ("Prime Video", ["feder-web-primevideo"], ["Prime Video", "Amazon Prime Video", "Amazon Prime"]),
+    "Google Maps": ("Google Maps", ["feder-web-googlemaps"], ["Google Maps"]),
+    "Discord": ("Discord", ["com.discordapp.Discord", "discord", "feder-web-discord"], ["Discord"]),
+    "Claude": ("Claude", ["com.anthropic.Claude", "claude-desktop"], ["Claude"]),
+}
+APPS.update(WEB)
 # Nur eintragen, falls vorhanden; das Fehlen wird nicht gemeldet
 OPTIONAL = {"Download": ("Download", [], ["Download", "Downloads"])}
 # Papierkorb und Downloads sind keine Programme; Dock und Dateien suchen sie unter diesen Namen
@@ -89,6 +100,10 @@ def undo():
     with open(MANIFEST, encoding="utf-8") as f:
         items = json.load(f)
     for item in reversed(items):
+        if item["file"].endswith(".desktop") and os.path.exists(item["file"]):
+            with open(item["file"], encoding="utf-8") as f:
+                if not any(l.startswith("Icon=") and "lia-" in l for l in f):
+                    continue  # inzwischen von einem anderen Programm neu geschrieben
         if os.path.exists(item["file"]):
             os.remove(item["file"])
         if item["backup"] and os.path.exists(item["backup"]):
@@ -138,8 +153,8 @@ def install(source):
 
     for key, (title, ids, names) in {**APPS, **OPTIONAL}.items():
         hits = [e for e in entries if e[0].lower() in [i.lower() for i in ids]]
-        if not hits:
-            hits = [e for e in entries if e[1] & set(names)]
+        if not hits or key in WEB:
+            hits += [e for e in entries if e[1] & set(names) and e not in hits]
         if not hits:
             if key in APPS:
                 missing.append(title)
@@ -150,7 +165,7 @@ def install(source):
                 continue
             done.add(app_id)
             if icon.startswith("/"):
-                icon = "lia-" + key
+                icon = "lia-" + key.replace(" ", "-")
                 override(path, app_id, icon)
             shutil.copyfile(source + "/" + key + ".svg", THEME_DIR + "/scalable/apps/" + icon + ".svg")
         print("  ✓ " + title)

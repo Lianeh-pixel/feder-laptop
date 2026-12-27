@@ -107,6 +107,8 @@ _DATA = os.environ.get('XDG_DATA_HOME') or os.path.join(HOME, '.local', 'share')
 SYMBOLE_STAND = os.path.join(_DATA, 'lia-symbole')
 LIA_THEME = 'Lia-Symbole'
 LIA_THEME_INDEX = os.path.join(_DATA, 'icons', LIA_THEME, 'index.theme')
+SYMBOLE_FASSUNG = '9'  # Fassung des beiliegenden Skripts; bei neuer Fassung wird „Ausführen“ wieder angeboten
+SYMBOLE_MARKE = os.path.join(SYMBOLE_STAND, 'assistant-fassung')
 
 
 def lia_theme_active():
@@ -114,7 +116,12 @@ def lia_theme_active():
 
 
 def chk_symbole():
-    return 'ok' if lia_theme_active() and os.path.exists(os.path.join(SYMBOLE_STAND, 'installiert.json')) else 'offen'
+    if not (lia_theme_active() and os.path.exists(os.path.join(SYMBOLE_STAND, 'installiert.json'))):
+        return 'offen'
+    try:
+        return 'ok' if open(SYMBOLE_MARKE).read().strip() == SYMBOLE_FASSUNG else 'offen'
+    except OSError:
+        return 'offen'
 
 
 def _undo_feder_symbole():
@@ -151,6 +158,8 @@ def symbole_jobs(back=False):
             shutil.rmtree(tmp, ignore_errors=True)
         if code != 0:
             return False, (out.strip().splitlines() or ['Fehler'])[-1]
+        if not back and os.path.isdir(SYMBOLE_STAND):
+            open(SYMBOLE_MARKE, 'w').write(SYMBOLE_FASSUNG)
         missing = [l for l in out.splitlines() if l.startswith('Nicht gefunden')]
         return True, missing[0] if missing else ''
     return [Job('user', 'Alte Symbole kommen zurück' if back else 'Eigene Symbole werden eingesetzt', work)]
@@ -219,21 +228,32 @@ def webapps_job():
         for wid, name, url, _ in webapps_missing():
             if CANCEL[0]:
                 return False, 'Abgebrochen'
-            icon = os.path.join(WEBAPP_DIR, wid + '.png')
-            if not os.path.exists(icon):
-                host = urllib.parse.urlparse(url).netloc
-                run(['curl', '-fsSL', '--max-time', '20', '-o', icon,
-                     f'https://www.google.com/s2/favicons?domain={host}&sz=256'], 30)
+            # Symbol aus Lias Symbolen (liegen dem Assistant bei); sonst Symbol der Seite laden
+            icon = os.path.join(WEBAPP_DIR, wid + '.svg')
+            try:
+                with tarfile.open(SYMBOLE_PAKET) as t:
+                    data = t.extractfile(f'symbole/{name}.svg').read()
+                open(icon, 'wb').write(data)
+            except (OSError, KeyError, AttributeError, tarfile.TarError):
+                icon = os.path.join(WEBAPP_DIR, wid + '.png')
+                if not os.path.exists(icon):
+                    host = urllib.parse.urlparse(url).netloc
+                    run(['curl', '-fsSL', '--max-time', '20', '-o', icon,
+                         f'https://www.google.com/s2/favicons?domain={host}&sz=256'], 30)
             import shlex
             exec_ = ' '.join(shlex.quote(x) for x in brave) + ' --app=' + shlex.quote(url)
             with open(os.path.join(APPS_DIR, f'feder-web-{wid}.desktop'), 'w', encoding='utf-8') as f:
                 f.write('[Desktop Entry]\nType=Application\n'
                         f'Name={name}\nComment=Web-App in Brave\nExec={exec_}\n'
-                        f'Icon={icon if os.path.exists(icon) and os.path.getsize(icon) > 0 else "web-browser"}\n'
+                        f'Icon={icon if os.path.exists(icon) and os.path.getsize(icon) > 0 else "feder-web-" + wid}\n'
                         f'StartupWMClass={webapp_class(url)}\nCategories=Network;AudioVideo;\nTerminal=false\n')
             if LINE_SINK[0]:
                 LINE_SINK[0](f'{name} angelegt')
             made.append(name)
+        if made and lia_theme_active():
+            # eigene Symbole sind schon eingerichtet: neu anwenden, damit die neuen Web-Apps ihr Symbol bekommen
+            for j in symbole_jobs():
+                j.payload()
         return True, ''
     return [Job('user', 'Web-Apps werden angelegt', work)]
 
@@ -352,10 +372,14 @@ def dconf_read(key):
     return run(['dconf', 'read', BMS + key], 10)[1].strip()
 
 
+UEBERSICHT_FASSUNG = 2  # dunkler und weicher als in 1.0.36; ältere Einrichtung bietet „Ausführen“ wieder an
+
+
 def chk_uebersicht():
     if not ext_enabled(BMS_UUID):
         return 'passt-nicht' if marked('ext-passt-nicht:' + BMS_UUID) else 'offen'
-    return 'ok' if dconf_read('overview/pipeline') == f"'{BMS_PIPE}'" else 'offen'
+    ok = dconf_read('overview/pipeline') == f"'{BMS_PIPE}'" and marked('uebersicht-fassung') == UEBERSICHT_FASSUNG
+    return 'ok' if ok else 'offen'
 
 
 def uebersicht_jobs():
@@ -391,12 +415,12 @@ def uebersicht_jobs():
             params = dict(eff.get('params') or {})
             for k in list(params):
                 if 'radius' in k:
-                    params[k] = max(float(params[k]) * 2.5, 80.0) if isinstance(params[k], float) else max(int(params[k]) * 2, 80)
-            params['brightness'] = 0.45
+                    params[k] = max(float(params[k]) * 4, 120.0) if isinstance(params[k], float) else max(int(params[k]) * 4, 120)
+            params['brightness'] = 0.3
             eff.update(id='effect_feder0000001', params=params)
         else:
             eff = {'type': 'native_static_gaussian_blur', 'id': 'effect_feder0000001',
-                   'params': {'radius': 80, 'unscaled_radius': 80, 'brightness': 0.45}}
+                   'params': {'radius': 120, 'unscaled_radius': 120, 'brightness': 0.3}}
         pipes[BMS_PIPE] = {'name': 'Übersicht ruhig', 'effects': [eff]}
         def v(x):
             if isinstance(x, bool):
@@ -417,6 +441,11 @@ def uebersicht_jobs():
             code, out = run(['dconf', 'write', BMS + k, val], 10)
             if code != 0:
                 return False, out.strip()[-200:]
+        # neu laden, damit Blur my Shell die Pipeline sicher übernimmt
+        run(['gnome-extensions', 'disable', BMS_UUID], 10)
+        time.sleep(2)
+        run(['gnome-extensions', 'enable', BMS_UUID], 10)
+        mark('uebersicht-fassung', UEBERSICHT_FASSUNG)
         return True, ''
     return [Job('user', 'Blur my Shell wird installiert', install),
             Job('user', 'App-Übersicht wird abgedunkelt', configure)]
@@ -436,6 +465,7 @@ def uebersicht_undo():
         if marked('bms-von-assistant'):
             run(['gnome-extensions', 'uninstall', BMS_UUID], 20)
             mark('bms-von-assistant', False)
+        mark('uebersicht-fassung', False)
         try:
             os.remove(BMS_STAND)
         except OSError:
@@ -1022,7 +1052,7 @@ def build_steps():
     add(Step('uhr', 'Aussehen', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock))
     add(manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar))
     st = Step('symbole', 'Aussehen', 'Eigene App-Symbole', 'A',
-              'Gibt typischen Apps wie Wetter, Kamera, Software, Brave, Firefox oder Steam deine eigenen Symbole, dazu Papierkorb und Downloads. Mit „Zurück“ kommen die alten wieder.',
+              'Gibt typischen Apps wie Wetter, Kamera, Brave, Steam, Claude und den Web-Apps deine eigenen Symbole, dazu Papierkorb und Downloads. Mit „Zurück“ kommen die alten wieder.',
               chk_symbole, lambda: symbole_jobs())
     st.undo = lambda: symbole_jobs(True)
     add(st)

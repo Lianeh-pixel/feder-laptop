@@ -20,6 +20,47 @@ HELL = {D2D + 'custom-background-color': 'true', D2D + 'background-color': "'#FF
         BMS + 'dash-to-dock/blur': 'false'}
 
 
+DOCK_UUID = 'dash-to-dock@micxgx.gmail.com'
+CSS_START, CSS_END = '/* feder-hell: Assistant, helles Dock */', '/* /feder-hell */'
+CSS = (CSS_START + '\n'
+       '#dashtodockContainer .show-apps StIcon, #dashtodockContainer .show-apps .overview-icon { color: #2E3A3C; }\n'
+       '#dashtodockContainer .dash-separator { background-color: rgba(46, 58, 60, 0.35); }\n' + CSS_END + '\n')
+
+
+def stylesheet():
+    """Stylesheet von Dash to Dock im eigenen Ordner (nur dort darf es geändert werden)."""
+    p = os.path.join(HOME, '.local', 'share', 'gnome-shell', 'extensions', DOCK_UUID, 'stylesheet.css')
+    return p if os.path.exists(p) else None
+
+
+def css_setzen(hell):
+    """Raster „Anwendungen anzeigen“ und Trennstrich auf hellem Dock dunkel. Gibt True zurück, wenn sich etwas geändert hat."""
+    p = stylesheet()
+    if not p:
+        return False
+    text = open(p, encoding='utf-8').read()
+    if CSS_START in text:
+        a = text.index(CSS_START)
+        e = text.find(CSS_END, a)
+        ohne = text[:a] + (text[e + len(CSS_END):].lstrip('\n') if e >= 0 else '')
+    else:
+        ohne = text
+    neu = ohne.rstrip('\n') + '\n\n' + CSS if hell else ohne
+    if neu == text:
+        return False
+    open(p, 'w', encoding='utf-8').write(neu)
+    return True
+
+
+def dock_neu_laden():
+    try:
+        subprocess.run(['gnome-extensions', 'disable', DOCK_UUID], timeout=20)
+        time.sleep(1)
+        subprocess.run(['gnome-extensions', 'enable', DOCK_UUID], timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def read(key):
     return subprocess.run(['dconf', 'read', key], capture_output=True, text=True).stdout.strip()
 
@@ -95,6 +136,8 @@ def anwenden(hell, alt):
     for k, v in (HELL if hell else alt).items():
         if read(k) != v:
             write(k, v)
+    if css_setzen(hell):
+        dock_neu_laden()
 
 
 def main():
@@ -110,6 +153,8 @@ def main():
         if hell is not None and hell != zuletzt:
             anwenden(hell, alt)
             zuletzt = hell
+        elif zuletzt and css_setzen(True):  # z. B. nach einem Update von Dash to Dock wieder eintragen
+            dock_neu_laden()
         time.sleep(60)
 
 
