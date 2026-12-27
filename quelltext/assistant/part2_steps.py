@@ -311,6 +311,13 @@ def chk_drucker():
     return 'ok' if code == 0 and 'device for' in out else ('ok' if marked('drucker') else 'offen')
 
 
+def chk_recovery():
+    code, out = run(['lsblk', '-rno', 'FSTYPE'], 10)
+    if 'crypto_LUKS' not in out:
+        return 'hide'
+    return 'ok' if marked('wiederherstellung') else 'offen'
+
+
 def claude_job():
     def w():
         f = download('https://github.com/ajithakdev/claude-desktop-rpm/releases/latest/download/claude-desktop-rpm.sh',
@@ -343,6 +350,9 @@ def build_steps():
              lambda: [Job('root', 'Flathub wird eingeschaltet', ['flathub'])]))
     add(Step('tastatur', 'System', 'Tastatur beim Start', 'S',
              'Stellt die Tastatur für das Festplatten-Passwort auf Deutsch, vorher kommt eine Sicherheitsfrage.', chk_keymap, assist='tastatur'))
+    add(Step('wiederherstellung', 'System', 'Wiederherstellungsschlüssel', 'S',
+             'Ein zweiter, langer Schlüssel für die Festplatte, falls du das Passwort vergisst. Du bewahrst ihn in Bitwarden auf.',
+             chk_recovery, assist='wiederherstellung'))
     add(Step('inter', 'System', 'Schrift Inter', 'A', 'Installiert die Schrift Inter, die alle Feder-Apps nutzen, und stellt sie ein.', chk_inter, job_inter))
     add(Step('drucker', 'System', 'Drucker', 'S', 'Du verbindest deinen Drucker in Printer und druckst eine Testseite. Ohne Printer öffnen sich die Einstellungen.', chk_drucker,
              assist='manuell'))
@@ -471,4 +481,4 @@ TEST_STATUS = {
     'hintergrund': 'offen', 'mauszeiger': 'offen', 'papirus': 'offen', 'dock': 'offen', 'ecken': 'offen',
     'perfection': 'offen', 'burn': 'offen', 'quick': 'offen', 'uhr': 'offen', 'terminal': 'offen', 'profilbild': 'offen',
     'warnton': 'offen', 'symbole': 'offen', 'anmeldebild': 'offen',
-    'akku': 'offen', 'drucker': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'wiederherstellung': 'offen', 'drucker': 'offen', 'printer': 'offen', 'tiling': 'offen'}

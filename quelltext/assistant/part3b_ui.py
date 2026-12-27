@@ -449,7 +449,7 @@ class Window(Adw.ApplicationWindow):
     def start_assist(self, s):
         {'tastatur': self.a_keyboard, 'wecken': self.a_wake, 'finger': self.a_finger, 'gesicht': self.a_face,
          'bitwarden': self.a_bitwarden, 'cloud': self.a_cloud, 'mauszeiger': self.a_cursor,
-         'verschluesseln': self.a_encrypt}.get(s.assist, lambda: self.a_manual(s))()
+         'verschluesseln': self.a_encrypt, 'wiederherstellung': self.a_recovery}.get(s.assist, lambda: self.a_manual(s))()
 
     def assist_page(self, glyph, color, tag, title, sub='', ring_steps=None, back='steps'):
         p = Page(self, back=back)
@@ -586,6 +586,35 @@ class Window(Adw.ApplicationWindow):
             self.run_steps([s], after=last)
         else:
             last()
+
+    def a_recovery(self):
+        """LUKS-Wiederherstellungsschlüssel: entsteht nur im Terminal, Assistant sieht und speichert ihn nie."""
+        s = self.step('wiederherstellung')
+        cmd = ('dev=$(sudo blkid -t TYPE=crypto_LUKS -o device | head -n1); '
+               'if [ -z "$dev" ]; then echo "Keine verschlüsselte Festplatte gefunden."; '
+               'else echo "Gib gleich dein Festplatten-Passwort ein (klappt es nicht: y und z vertauschen)."; echo; '
+               'sudo systemd-cryptenroll --recovery-key "$dev"; fi; echo; '
+               'read -r -p "Schlüssel in Bitwarden gespeichert? Dann Enter drücken, das Fenster leert sich. "; clear')
+
+        def second():
+            q = self.assist_page('lock', OCHER, 'Wiederherstellungsschlüssel · Schritt 2 von 2',
+                                 'Speichere den Schlüssel in Bitwarden',
+                                 'Als sichere Notiz, zum Beispiel „Festplatte Laptop“. Prüf am Handy, ob du ihn dort siehst.',
+                                 ring_steps=(2, 2))
+
+            def done():
+                mark('wiederherstellung')
+                s.check()
+                self.go('steps')
+            q.buttons(button('Bitwarden öffnen', 'second', lambda: start(open_flatpak('com.bitwarden.desktop')) if flatpak_ok(
+                'com.bitwarden.desktop') else start(['bitwarden']), 236), button('Erledigt', 'main', done, 236))
+            self.put('assist2', q)
+        p = self.assist_page('key', PETROL, 'Wiederherstellungsschlüssel · Schritt 1 von 2',
+                             'Erzeuge einen zweiten Schlüssel für die Festplatte',
+                             'Im Terminal gibst du dein Festplatten-Passwort ein. Der Schlüssel erscheint dort nur einmal. '
+                             'Dein Passwort bleibt gültig.', ring_steps=(1, 2))
+        p.buttons(button('Terminal öffnen', 'second', lambda: terminal(cmd), 236), button('Weiter', 'main', second, 236))
+        self.put('assist', p)
 
     def a_manual(self, s):
         title, btn, action = MANUAL.get(s.id, (s.explain, 'Öffnen', None))
