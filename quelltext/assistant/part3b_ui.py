@@ -355,54 +355,95 @@ class Window(Adw.ApplicationWindow):
             for j in s.jobs():
                 jobs.append((s, j))
         p = Page(self)
-        ring = Ring(318)
-        ring.set_margin_top(64)
+        ring = Ring(300)
+        ring.set_margin_top(56)
         glyph = Gtk.Box()
         ring.add('g', glyph)
         p.body.append(ring)
-        p.heading('', '', top=28)
+        p.heading('', '', top=26)
         title, sub = p.h1, p.sub
+        detail = label('', 'row-detail', center=True)
+        detail.set_margin_top(10)
+        detail.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        detail.set_max_width_chars(70)
+        p.body.append(detail)
         cancel = button('Abbrechen', 'second', lambda: setattr(self, 'cancel', True))
         p.buttons(cancel)
         self.put('run', p)
         total = max(len(jobs), 1)
-        result = {'failed': [], 'term': []}
+        result = {'failed': [], 'term': [], 'msgs': {}}
+        st = {'i': 0, 'frac': 0.0, 'state': '', 'line': '', 'start': time.time(), 'jobstart': time.time(), 'alive': True}
+        prog = re.compile(r'\[\s*(\d+)\s*/\s*(\d+)\s*\]|(\d+)/(\d+)')
 
-        def ui(i, j, s):
+        def refresh():
+            ring.set('progress', 'g', min((st['i'] + st['frac']) / total, 0.99))
+            secs = int(time.time() - st['jobstart'])
+            t = f'{secs // 60}:{secs % 60:02d}'
+            sub.set_label(f"{st['state']} · {t}" if st['state'] else t)
+            detail.set_label(st['line'])
+            return st['alive']
+        GLib.timeout_add(1000, refresh)
+
+        def ui(i, j, s, state):
             clear(glyph)
             glyph.append(icon(CAT_ICON[s.cat][0], CAT_ICON[s.cat][1], 64, 1.2))
-            ring.set('progress', 'g', i / total)
-            title.set_label(j.label)
-            sub.set_label(f'{i + 1} von {total}')
+            st.update(i=i, frac=0.0, state=state, line='', jobstart=time.time())
+            title.set_label(j.label + (f'  ({i + 1} von {total})' if total > 1 else ''))
+            refresh()
+
+        def on_line(line):
+            line = line.strip()
+            if not line:
+                return
+            if line.startswith('@@'):
+                if line.startswith('@@ '):
+                    st['state'] = 'Bestätigt, läuft'
+                return
+            m = prog.search(line)
+            if m:
+                a, b = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+                if int(b) > 0 and int(a) <= int(b):
+                    st['frac'] = int(a) / int(b) * 0.98
+            st['line'] = re.sub(r'\s+', ' ', line)[:160]
+
+        def short(msg):
+            ls = [x for x in (msg or '').splitlines() if x.strip() and not x.startswith('@@')]
+            return ls[-1].strip()[:140] if ls else ''
 
         def work():
-            for i, (s, j) in enumerate(jobs):
-                if self.cancel:
-                    break
-                if s.id in result['failed']:
-                    continue
-                GLib.idle_add(ui, i, j, s)
-                ok, msg = True, ''
-                if j.kind == 'root':
-                    args = j.payload() if callable(j.payload) else j.payload
-                    if args is None:
+            LINE_SINK[0] = lambda line: GLib.idle_add(on_line, line)
+            try:
+                for i, (s, j) in enumerate(jobs):
+                    if self.cancel:
+                        break
+                    if s.id in result['failed']:
                         continue
-                    code, out = run(['pkexec', HELPER] + args, 7200)
-                    ok, msg = code == 0, out[-400:]
-                    if code in (126, 127) and 'pkexec' not in out:
-                        msg = 'Abfrage abgebrochen'
-                elif j.kind == 'user':
-                    try:
-                        ok, msg = j.payload()
-                    except Exception as e:
-                        ok, msg = False, str(e)
-                elif j.kind == 'term':
-                    cmd = j.payload()
-                    if cmd:
-                        result['term'].append((s, cmd))
-                log(f'{s.name}: {j.label}: {"ok" if ok else "FEHLER " + msg}')
-                if not ok:
-                    result['failed'].append(s.id)
+                    ok, msg = True, ''
+                    if j.kind == 'root':
+                        args = j.payload() if callable(j.payload) else j.payload
+                        if args is None:
+                            continue
+                        GLib.idle_add(ui, i, j, s, 'Bitte bestätigen: Gesicht, Finger oder Passwort')
+                        code, out = run_live(['pkexec', HELPER] + args, 7200)
+                        ok, msg = code == 0, out[-2000:]
+                        if code in (126, 127) and '@@' not in out:
+                            msg = 'Bestätigung abgebrochen oder abgelehnt'
+                    elif j.kind == 'user':
+                        GLib.idle_add(ui, i, j, s, 'Läuft')
+                        try:
+                            ok, msg = j.payload()
+                        except Exception as e:
+                            ok, msg = False, str(e)
+                    elif j.kind == 'term':
+                        cmd = j.payload()
+                        if cmd:
+                            result['term'].append((s, cmd))
+                    log(f'{s.name}: {j.label}: {"ok" if ok else "FEHLER " + (msg or "")[-1500:]}')
+                    if not ok:
+                        result['failed'].append(s.id)
+                        result['msgs'][s.id] = short(msg) or 'Unbekannter Fehler'
+            finally:
+                LINE_SINK[0] = None
             if result['term'] and not self.cancel:
                 lines = ['echo "Assistant installiert jetzt deine eigenen Apps. Bei Bedarf fragt das Terminal nach deinem Passwort."']
                 for s, cmd in result['term']:
@@ -415,33 +456,59 @@ class Window(Adw.ApplicationWindow):
 
         def done(res):
             self.busy = False
+            st['alive'] = False
             if result['term']:
                 self.recheck = True
             failed = [self.step(x) for x in result['failed']]
             if after:
                 after(not failed)
                 return
-            self.show_result(steps, failed, bool(result['term']), back)
+            self.show_result(steps, failed, bool(result['term']), back, result['msgs'], self.cancel)
         self.bg(work, done)
 
-    def show_result(self, steps, failed, term, back):
+    def show_result(self, steps, failed, term, back, msgs=None, cancelled=False):
+        msgs = msgs or {}
         p = Page(self)
-        ring = Ring(240)
-        ring.set_margin_top(64)
+        ring = Ring(220)
+        ring.set_margin_top(56)
         p.body.append(ring)
-        if failed:
+        if failed or cancelled:
             ring.add('x', icon('cross', RASP, 52, 1.6))
             ring.set('bad', 'x')
-            names = ', '.join(s.name for s in failed[:3]) + (' …' if len(failed) > 3 else '')
-            p.heading(plural(len(failed), 'Schritt hat', 'Schritte haben') + ' nicht geklappt', names, top=28)
+            if failed:
+                p.heading(plural(len(failed), 'Schritt hat', 'Schritte haben') + ' nicht geklappt', '', top=26)
+            else:
+                p.heading('Abgebrochen', 'Was schon fertig war, bleibt so.', top=26)
         else:
             ring.add('ok', icon('check', TEXT, 52, 1.4))
             ring.set('ok', 'ok')
             n = len(steps)
             p.heading('Erledigt' if n == 1 else 'Alles erledigt',
-                      'Den Rest erledigt das Terminal' if term else ('Profil in der Cloud gespeichert' if profile_path() else ''), top=28)
+                      'Den Rest erledigt das Terminal, das sich gerade geöffnet hat' if term else
+                      ('Profil in der Cloud gespeichert' if profile_path() else ''), top=26)
+        # je Schritt eine Zeile: geklappt, nicht geklappt (mit Grund) oder im Terminal
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, halign=Gtk.Align.CENTER)
+        box.set_margin_top(22)
+        for s in steps[:7]:
+            line = Gtk.Box(spacing=12)
+            if s.id in msgs:
+                line.append(icon('cross', RASP, 18, 1.8))
+                t = label(f'{s.name}: {msgs[s.id]}', 'row-detail', wrap=True)
+            else:
+                state = s.status
+                line.append(icon('check', GREEN if state == 'ok' else MUTED, 18, 1.8))
+                t = label(s.name + ('' if state == 'ok' else ' (läuft im Terminal)' if term else ''), 'row-detail')
+            t.set_max_width_chars(70)
+            line.append(t)
+            box.append(line)
+        if len(steps) > 7:
+            box.append(label(f'… und {len(steps) - 7} weitere', 'row-detail', center=True))
+        p.body.append(box)
         save_profile()
-        p.buttons(button('Fertig', 'main', lambda: self.go(back)))
+        btns = [button('Fertig', 'main', lambda: self.go(back), 236)]
+        if failed:
+            btns.insert(0, button('Protokoll öffnen', 'second', lambda: open_url('file://' + LOG_FILE), 236))
+        p.buttons(*btns)
         self.put('result', p)
         self.update_home()
 

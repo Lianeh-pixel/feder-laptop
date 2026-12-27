@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.0.11'
+VERSION = '1.0.12'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -51,6 +51,21 @@ def run_stream(cmd, on_line, env=None):
     for line in p.stdout:
         on_line(line.rstrip())
     return p.wait()
+
+
+LINE_SINK = [None]  # Fortschrittsanzeige hängt sich hier ein (Ausgabe-Zeile für Zeile)
+
+
+def run_live(cmd, timeout=7200, env=None):
+    """Wie run(), gibt aber jede Ausgabezeile sofort an die Fortschrittsanzeige weiter."""
+    lines = []
+
+    def on(line):
+        lines.append(line)
+        if LINE_SINK[0]:
+            LINE_SINK[0](line)
+    code = run_stream(cmd, on, env)
+    return code, '\n'.join(lines)
 
 
 def read(path, default=''):

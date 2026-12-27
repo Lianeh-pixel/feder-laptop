@@ -42,7 +42,7 @@ class Step:
 
 def flatpak_job(app_id, name):
     def work():
-        code, out = run(['flatpak', 'install', '-y', '--noninteractive', 'flathub', app_id], 1800)
+        code, out = run_live(['flatpak', 'install', '-y', '--noninteractive', 'flathub', app_id], 1800)
         global _flatpaks
         _flatpaks = None
         return code == 0, out[-300:]
@@ -108,7 +108,7 @@ def chk_updates():
 
 def job_updates():
     def flat():
-        code, out = run(['flatpak', 'update', '-y', '--noninteractive'], 3600)
+        code, out = run_live(['flatpak', 'update', '-y', '--noninteractive'], 3600)
         STATE['updates_um'] = time.time()
         save_state(STATE)
         return code == 0, out[-300:]

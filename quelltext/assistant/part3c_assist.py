@@ -368,6 +368,19 @@ WantedBy=default.target
     def test_jump(self, what):
         if what.startswith('run:'):
             self.run_steps([self.step(what[4:])])
+        elif what == 'progress':
+            def fake():
+                for k in range(1, 60):
+                    if LINE_SINK[0]:
+                        LINE_SINK[0](f'[ {40 + k}/154] Aktualisieren  firefox-146.0-1.fc45.x86_64')
+                    time.sleep(0.2)
+                return True, ''
+            s = self.step('updates')
+            s._jobs = lambda: [Job('user', 'System wird aktualisiert', fake), Job('user', 'Flatpak-Apps werden aktualisiert', fake)]
+            self.run_steps([s])
+        elif what == 'result-fail':
+            self.show_result([self.step('updates'), self.step('brave'), self.step('uhr')], [self.step('brave')], False, 'steps',
+                             {'brave': 'Fehler: Keine Verbindung zu brave-browser-rpm-release.s3.brave.com'})
         elif what.startswith('assist:'):
             self.start_assist(self.step(what[7:]))
         elif what.startswith('steps:'):
