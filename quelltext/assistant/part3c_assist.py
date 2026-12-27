@@ -398,6 +398,12 @@ WantedBy=default.target
         elif what == 'steps-refresh':  # Prüfung endet, während „Alle Schritte“ offen ist
             self.show_steps('System')
             GLib.timeout_add(800, lambda: (self.refresh(), False)[1])
+        elif what == 'auth-card':
+            import socket
+            def ask():
+                time.sleep(1)
+                askpass_client('Passwort')
+            threading.Thread(target=ask, daemon=True).start()
         elif what == 'cancel-test':
             s = self.step('printer')
             def slow():

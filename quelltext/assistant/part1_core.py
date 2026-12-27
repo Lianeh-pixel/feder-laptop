@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.0.23'
+VERSION = '1.0.24'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -102,7 +102,7 @@ def askpass_env():
         with open(wrap, 'w') as f:
             f.write(wbody)
         os.chmod(wrap, 0o755)
-    env = dict(os.environ, SUDO_ASKPASS=path, PATH=wrap_dir + ':' + os.environ.get('PATH', '/usr/bin:/bin'))
+    env = dict(os.environ, NO_COLOR='1', TERM='dumb', SUDO_ASKPASS=path, PATH=wrap_dir + ':' + os.environ.get('PATH', '/usr/bin:/bin'))
     env.pop('SUDO_PROMPT', None)
     return env
 

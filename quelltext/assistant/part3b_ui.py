@@ -17,10 +17,16 @@ GLYPHS.update({
     'star': '<path d="M12 4l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4-3.9-3.8 5.4-.8z"/>',
     'feather': '<path d="M20 4C12 4 6 9 6 17v3"/><path d="M6 17c6 0 11-3 12-9"/><path d="M10 13h5"/>',
 })
+AUTH_CSS = '''
+.authdim { background-color: rgba(31, 43, 45, 0.32); border-radius: 22px; }
+.authcard { background-color: #F7F9F8; border-radius: 28px; padding: 36px 40px 34px 40px;
+  box-shadow: 0 18px 50px rgba(31, 43, 45, 0.28); }
+'''
+
 CAT_ICON = {'System': ('system', PETROL), 'Anmeldung': ('finger', GREEN), 'Anwendungen': ('apps', OCHER),
             'Cloud': ('cloud', PETROL), 'Aussehen': ('brush', GREEN)}
 
-CSS = CSS + b'''
+CSS = CSS + AUTH_CSS.encode() + b'''
 .tabs { background-color: rgba(255,255,255,.55); border-radius: 999px; padding: 5px; }
 button.tab { background: none; box-shadow: none; border-radius: 999px; min-height: 38px; padding: 0 18px;
   font-size: 15px; font-weight: 500; color: #46575A; }
@@ -109,6 +115,7 @@ class Window(Adw.ApplicationWindow):
         self.cancel = False
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=200)
         overlay = Gtk.Overlay(child=self.stack)
+        self.overlay = overlay
         close = Gtk.Button(tooltip_text='Fenster schließen', halign=Gtk.Align.END, valign=Gtk.Align.START, margin_end=24, margin_top=22)
         close.set_child(icon('close', TEXT, 18))
         close.add_css_class('flatglyph')
@@ -118,7 +125,6 @@ class Window(Adw.ApplicationWindow):
         self.connect('notify::is-active', self.on_active)
         self.build_home()
         self.refresh()
-        self._auth = None
         self.start_askpass_server()
 
     # ---------- Bestätigung im eigenen Fenster (sudo → askpass → hier)
@@ -149,38 +155,55 @@ class Window(Adw.ApplicationWindow):
         threading.Thread(target=loop, daemon=True).start()
 
     def ask_inline(self, prompt, conn):
-        a = self._auth
-        if not a or self.stack.get_visible_child_name() != 'run':
-            try:
-                conn.sendall('\x00FENSTER\n'.encode())
-            finally:
-                conn.close()
-            return False
-        box, entry, info = a
-        info.set_label('Gesicht oder Finger hat nicht geklappt. Gib dein Passwort ein.')
-        box.set_visible(True)
-        box.cancel.set_visible(False)
-        entry.set_text('')
-        entry.grab_focus()
+        """Passwortkarte über dem ganzen Fenster, gleich wie in Control 1.6.0."""
+        retry = time.time() - getattr(self, '_last_ask', 0) < 10
+        dim = Gtk.Box(hexpand=True, vexpand=True)
+        dim.add_css_class('authdim')
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, spacing=0)
+        card.add_css_class('authcard')
+        card.set_size_request(500, -1)
+        ring = Ring(84)
+        ring.add('k', icon('key', TEXT, 30, 1.6))
+        ring.set('ok', 'k')
+        ring.set_halign(Gtk.Align.CENTER)
+        card.append(ring)
+        t = label('Bitte bestätigen', 'h1', center=True)
+        t.set_margin_top(22)
+        card.append(t)
+        sub = label('Das hat nicht gepasst. Bitte nochmal.' if retry else
+                    'Gesicht oder Finger hat nicht geklappt. Gib dein Passwort ein.', 'sub', center=True, wrap=True)
+        sub.set_margin_top(6)
+        card.append(sub)
+        entry = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text='Passwort')
+        entry.add_css_class('line')
+        entry.set_margin_top(30)
+        card.append(entry)
+        row_ = Gtk.Box(spacing=14, halign=Gtk.Align.CENTER, margin_top=30)
+        done = {'x': False}
 
         def answer(ok):
+            if done['x']:
+                return
+            done['x'] = True
             try:
                 conn.sendall((('=' + entry.get_text()) if ok else '-').encode() + b'\n')
             except OSError:
                 pass
             conn.close()
             entry.set_text('')
-            box.set_visible(False)
-            box.cancel.set_visible(True)
-            for h in hs:
-                try:
-                    w, i = h
-                    w.disconnect(i)
-                except Exception:
-                    pass
-        hs = [(entry, entry.connect('activate', lambda *_: answer(True))),
-              (box.ok, box.ok.connect('clicked', lambda *_: answer(True))),
-              (box.no, box.no.connect('clicked', lambda *_: answer(False)))]
+            self._last_ask = time.time() if ok else 0
+            self.overlay.remove_overlay(dim)
+        row_.append(button('Abbrechen', 'second', lambda: answer(False), 200))
+        row_.append(button('Bestätigen', 'main', lambda: answer(True), 200))
+        card.append(row_)
+        entry.connect('activate', lambda *_: answer(True))
+        keys = Gtk.EventControllerKey()
+        keys.connect('key-pressed', lambda c, kv, kc, st: (answer(False), True)[1] if kv == Gdk.KEY_Escape else False)
+        dim.add_controller(keys)
+        dim.append(card)
+        card.set_hexpand(True)
+        self.overlay.add_overlay(dim)
+        entry.grab_focus()
         return False
 
     # ---------- Hilfen
@@ -441,19 +464,6 @@ class Window(Adw.ApplicationWindow):
         detail.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         detail.set_max_width_chars(70)
         p.body.append(detail)
-        auth = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER, margin_top=18, visible=False)
-        auth.set_size_request(420, -1)
-        ainfo = label('', 'row-detail', center=True, wrap=True)
-        aentry = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text='Passwort')
-        aentry.add_css_class('line')
-        arow = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
-        auth.no = button('Abbrechen', 'second', None, 150)
-        auth.ok = button('Bestätigen', 'main', None, 150)
-        arow.append(auth.no)
-        arow.append(auth.ok)
-        for w in (ainfo, aentry, arow):
-            auth.append(w)
-        p.body.append(auth)
         def do_cancel():
             self.cancel = True
             CANCEL[0] = True
@@ -461,8 +471,6 @@ class Window(Adw.ApplicationWindow):
             cancel.set_sensitive(False)
             refresh()
         cancel = button('Abbrechen', 'second', lambda: do_cancel())
-        auth.cancel = cancel
-        self._auth = (auth, aentry, ainfo)
         p.buttons(cancel)
         self.put('run', p)
         total = max(len(jobs), 1)
@@ -487,7 +495,9 @@ class Window(Adw.ApplicationWindow):
             refresh()
 
         def on_line(line):
-            line = line.strip()
+            # Farbcodes und Pfeile der Installer weg, damit die Zeile lesbar bleibt
+            line = re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|[\x00-\x08\x0b-\x1f]', '', line)
+            line = re.sub(r'^\s*(==+>|==|->|\*+)\s*', '', line).strip()
             if not line:
                 return
             if line.startswith('@@'):
