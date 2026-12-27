@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Editor
+Comment=Textdateien öffnen und bearbeiten, ganz ohne Formatierung
+Exec=@BIN@ %F
+Icon=io.github.lianehpixel.FederEditor
+Categories=Utility;TextEditor;GTK;
+Keywords=Text;txt;Editor;Notizen;Textdatei;Notepad;
+MimeType=text/plain;text/x-log;text/x-readme;text/x-nfo;application/x-zerosize;
+StartupNotify=true
+DBusActivatable=false
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=Neues Fenster
+Exec=@BIN@

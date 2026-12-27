@@ -1,0 +1,663 @@
+#!/usr/bin/python3
+# Editor (Feder Editor): ganz einfacher Texteditor ohne Formatierung für Lias Laptop (Fedora, GNOME).
+# Öffnet .txt und andere reine Textdateien, auch per Doppelklick in Files. Läuft lokal ohne Internet.
+# Behält Zeichensatz (UTF-8 oder Windows-1252) und Zeilenenden (Windows/Linux) der Datei beim Speichern bei.
+import warnings
+warnings.filterwarnings('ignore', category=DeprecationWarning)
+import gi, os, sys, json, codecs
+gi.require_version('Gtk', '4.0')
+gi.require_version('Adw', '1')
+gi.require_version('GdkPixbuf', '2.0')
+from gi.repository import Gtk, Adw, GLib, Gio, Gdk, GdkPixbuf
+import cairo
+
+APP_ID = 'io.github.lianehpixel.FederEditor'
+VERSION = '1.0.0'
+HOME = os.path.expanduser('~')
+CONF_DIR = os.path.join(HOME, '.config', 'feder-editor')
+CONF_FILE = os.path.join(CONF_DIR, 'einstellungen.json')
+TEST = os.environ.get('FEDER_EDITOR_TEST', '')  # nur für Bildschirmfotos
+MIME_TYPES = ['text/plain', 'text/x-log', 'text/x-readme', 'text/x-nfo', 'application/x-zerosize']
+
+# ---------------------------------------------------------------- Farben (wie Capture/FaceID/Control hell)
+BG = (0xF7, 0xF9, 0xF8)
+COL = {'petrol': '#1B8C91', 'text': '#1F2B2D', 'muted': '#5D6D6E', 'rasp': '#BE425F', 'white': '#FFFFFF'}
+BLOBS = [
+    ((214, 78, 112), .60, 520, 260, 1.00, 0.00),
+    ((206, 160, 72), .50, 420, 200, 0.68, -0.08),
+    ((44, 170, 122), .60, 440, 210, 0.36, -0.06),
+    ((20, 140, 146), .75, 520, 280, 0.00, 0.00),
+]
+FADE = [(0, 1), (.25, .84), (.5, .5), (.75, .16), (1, 0)]
+
+CSS = b'''
+window.editor { background: none; color: #1F2B2D; font-family: Inter, "Adwaita Sans", sans-serif; }
+.frame { border-radius: 22px; background-color: #F7F9F8; }
+.appname { font-size: 15px; font-weight: 600; color: #1F2B2D; }
+.filename { font-size: 15px; color: #46575A; }
+.dot { font-size: 15px; color: #BE425F; font-weight: 700; }
+button.flat-icon { background: none; box-shadow: none; border: none; min-width: 36px; min-height: 36px; padding: 0; border-radius: 999px; }
+button.flat-icon:hover { background-color: rgba(31,43,45,.08); }
+button.main { min-height: 36px; border-radius: 999px; font-size: 14.5px; font-weight: 600; box-shadow: none; border: none;
+  padding: 0 18px; background: #17777C; color: #FFFFFF; }
+button.main:hover { background: #136a6e; }
+button.main:disabled { background: rgba(255,255,255,.45); color: rgba(31,43,45,.38); }
+dialog button.suggested-action { background: #17777C; color: #FFFFFF; }
+dialog button.suggested-action:hover { background: #136a6e; }
+dialog button.destructive-action { background: rgba(190,66,95,.12); color: #A8324E; }
+.sheet { background: rgba(255,255,255,.92); border-radius: 18px; }
+.sheet scrolledwindow, .sheet viewport { background: none; }
+textview.page, textview.page text { background: none; color: #1F2B2D; caret-color: #17777C; }
+textview.page text selection { background-color: rgba(27,140,145,.25); color: #1F2B2D; }
+.findbar { background: rgba(255,255,255,.96); border-radius: 999px; padding: 4px 6px 4px 14px;
+  box-shadow: 0 6px 20px rgba(31,43,45,.12); }
+.findbar entry { background: none; border: none; box-shadow: none; outline: none; min-height: 30px; font-size: 14.5px; min-width: 220px; }
+.findcount { font-size: 13px; color: #5D6D6E; margin: 0 6px; }
+.status { font-size: 13px; color: #5D6D6E; }
+.toastbox { background: rgba(31,43,45,.88); color: #fff; border-radius: 999px; padding: 8px 18px; font-size: 14px; }
+'''
+
+GLYPHS = {
+    'new': '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/>',
+    'open': '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    'find': '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+    'close': '<path d="M6 6l12 12M18 6L6 18"/>',
+    'up': '<path d="M6 15l6-6 6 6"/>',
+    'down': '<path d="M6 9l6 6 6-6"/>',
+}
+
+
+def svg_texture(name, color, size, scale, width=1.8):
+    px = size * scale
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="0 0 24 24" fill="none" '
+           f'stroke="{color}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round">{GLYPHS[name]}</svg>')
+    loader = GdkPixbuf.PixbufLoader.new_with_type('svg')
+    loader.write(svg.encode())
+    loader.close()
+    return Gdk.Texture.new_for_pixbuf(loader.get_pixbuf())
+
+
+_tex = {}
+
+
+def icon(name, color='text', size=20):
+    color = COL.get(color, color)
+    key = (name, color, size)
+    if key not in _tex:
+        _tex[key] = svg_texture(name, color, size, 2)
+    img = Gtk.Image.new_from_paintable(_tex[key])
+    img.set_pixel_size(size)
+    return img
+
+
+def icon_button(name, tip, size=20):
+    b = Gtk.Button(tooltip_text=tip)
+    b.set_child(icon(name, 'text', size))
+    b.add_css_class('flat-icon')
+    return b
+
+
+def label(text, css=None, xalign=0.0, **kw):
+    l = Gtk.Label(label=text, xalign=xalign, **kw)
+    for c in (css or '').split():
+        l.add_css_class(c)
+    return l
+
+
+def draw_background(area, cr, w, h, *_):
+    cr.set_source_rgb(*[c / 255 for c in BG])
+    cr.paint()
+    for rgb, a, rx, ry, cx, cy in BLOBS:
+        cr.save()
+        cr.translate(cx * w, cy * h)
+        cr.scale(rx, ry)
+        g = cairo.RadialGradient(0, 0, 0, 0, 0, 1)
+        for off, f in FADE:
+            g.add_color_stop_rgba(off, rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, a * f)
+        cr.set_source(g)
+        cr.paint()
+        cr.restore()
+
+
+# ---------------------------------------------------------------- Einstellungen
+def load_conf():
+    c = {'schrift': 16, 'letzter_ordner': ''}
+    try:
+        with open(CONF_FILE) as f:
+            c.update(json.load(f))
+    except Exception:
+        pass
+    return c
+
+
+def save_conf(c):
+    try:
+        os.makedirs(CONF_DIR, exist_ok=True)
+        with open(CONF_FILE, 'w') as f:
+            json.dump(c, f, indent=1)
+    except Exception:
+        pass
+
+
+CONF = load_conf()
+
+
+# ---------------------------------------------------------------- Lesen und Schreiben
+class NotText(Exception):
+    pass
+
+
+def decode(data):
+    """Gibt (Text, Zeichensatz, BOM, Zeilenende) zurück."""
+    bom = b''
+    if data.startswith(codecs.BOM_UTF8):
+        bom, enc, data = codecs.BOM_UTF8, 'utf-8', data[3:]
+    elif data.startswith(codecs.BOM_UTF16_LE) or data.startswith(codecs.BOM_UTF16_BE):
+        bom, enc = data[:2], 'utf-16'
+    else:
+        if b'\x00' in data[:8192]:
+            raise NotText()
+        try:
+            data.decode('utf-8')
+            enc = 'utf-8'
+        except UnicodeDecodeError:
+            enc = 'cp1252'
+    if enc == 'utf-16':
+        text = data.decode('utf-16')
+    else:
+        text = data.decode(enc, errors='replace')
+    nl = '\r\n' if '\r\n' in text else '\n'
+    text = text.replace('\r\n', '\n')
+    return text, enc, bom, nl
+
+
+def encode(text, enc, bom, nl):
+    if nl != '\n':
+        text = text.replace('\n', nl)
+    if enc == 'utf-16':
+        return text.encode('utf-16'), enc, bom  # schreibt selbst eine BOM
+    try:
+        return bom + text.encode(enc), enc, bom
+    except UnicodeEncodeError:
+        # Zeichen, die es in Windows-1252 nicht gibt (z. B. Emoji): dann UTF-8
+        return text.encode('utf-8'), 'utf-8', b''
+
+
+# ---------------------------------------------------------------- Fenster
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title='Editor', default_width=980, default_height=720)
+        self.set_size_request(520, 380)
+        self.add_css_class('editor')
+        self.app = app
+        self.file = None
+        self.enc, self.bom, self.nl = 'utf-8', b'', '\n'
+        self.loading = False
+        self.force_close = False
+        self.toast_id = 0
+
+        frame = Gtk.Overlay()
+        frame.add_css_class('frame')
+        frame.set_overflow(Gtk.Overflow.HIDDEN)
+        bg = Gtk.DrawingArea(hexpand=True, vexpand=True)
+        bg.set_draw_func(draw_background)
+        frame.set_child(bg)
+
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        frame.add_overlay(col)
+
+        # Kopfzeile: Name links, Knöpfe rechts
+        head = Gtk.Box(spacing=4, margin_top=14, margin_start=30, margin_end=16, margin_bottom=12)
+        col.append(head)
+        head.append(label('Editor', 'appname', margin_end=14))
+        self.name_lbl = label('Ohne Titel', 'filename', ellipsize=3)
+        self.name_lbl.set_hexpand(False)
+        head.append(self.name_lbl)
+        self.dot = label('  •', 'dot')
+        self.dot.set_tooltip_text('Nicht gespeichert')
+        head.append(self.dot)
+        head.append(Gtk.Box(hexpand=True))
+        b = icon_button('new', 'Neu (Strg + N)')
+        b.connect('clicked', lambda *_: self.app.new_window())
+        head.append(b)
+        b = icon_button('open', 'Öffnen (Strg + O)')
+        b.connect('clicked', lambda *_: self.open_dialog())
+        head.append(b)
+        b = icon_button('find', 'Suchen (Strg + F)')
+        b.connect('clicked', lambda *_: self.show_find())
+        head.append(b)
+        self.save_btn = Gtk.Button(label='Speichern', tooltip_text='Speichern (Strg + S)', margin_start=8, margin_end=6)
+        self.save_btn.add_css_class('main')
+        self.save_btn.connect('clicked', lambda *_: self.save())
+        head.append(self.save_btn)
+        b = icon_button('close', 'Schließen (Strg + W)', 18)
+        b.connect('clicked', lambda *_: self.close())
+        head.append(b)
+
+        # Blatt mit dem Text
+        sheet = Gtk.Overlay(margin_start=22, margin_end=22, margin_bottom=22, vexpand=True)
+        sheet.add_css_class('sheet')
+        sheet.set_overflow(Gtk.Overflow.HIDDEN)
+        col.append(sheet)
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        sheet.set_child(sw)
+        self.view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=34, right_margin=34,
+                                 top_margin=26, bottom_margin=40, pixels_inside_wrap=2, pixels_below_lines=4)
+        self.view.add_css_class('page')
+        self.view.set_monospace(False)
+        sw.set_child(self.view)
+        self.buf = self.view.get_buffer()
+        self.buf.set_enable_undo(True)
+        self.buf.connect('modified-changed', lambda *_: self.update_title())
+        self.buf.connect('notify::cursor-position', lambda *_: self.update_status())
+        self.buf.connect('changed', lambda *_: self.on_changed())
+        self.found = self.buf.create_tag('found', background='#F5DFA4')
+        self.found_cur = self.buf.create_tag('found-cur', background='#E8B84A')
+        self.apply_font()
+
+        # Rechtsklick-Menü: zusätzliche Einträge
+        menu = Gio.Menu()
+        menu.append('Speichern unter …', 'win.save-as')
+        menu.append('Größere Schrift', 'win.zoom-in')
+        menu.append('Kleinere Schrift', 'win.zoom-out')
+        self.view.set_extra_menu(menu)
+
+        # Statuszeile unten rechts im Blatt
+        self.status = label('', 'status', halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=22, margin_bottom=12)
+        self.status.set_can_target(False)
+        sheet.add_overlay(self.status)
+
+        # Suchleiste
+        self.findbar = Gtk.Box(halign=Gtk.Align.END, valign=Gtk.Align.START, margin_top=14, margin_end=26, visible=False)
+        self.findbar.add_css_class('findbar')
+        self.find_entry = Gtk.Entry(placeholder_text='Im Text suchen')
+        self.find_entry.connect('changed', lambda *_: self.do_find(0))
+        self.find_entry.connect('activate', lambda *_: self.do_find(1))
+        self.findbar.append(self.find_entry)
+        self.find_count = label('', 'findcount')
+        self.findbar.append(self.find_count)
+        for name, tip, step in (('up', 'Vorheriger Treffer (Umschalt + Enter)', -1), ('down', 'Nächster Treffer (Enter)', 1)):
+            b = icon_button(name, tip, 18)
+            b.connect('clicked', lambda _b, s=step: self.do_find(s))
+            self.findbar.append(b)
+        b = icon_button('close', 'Suche schließen (Esc)', 16)
+        b.connect('clicked', lambda *_: self.hide_find())
+        self.findbar.append(b)
+        sheet.add_overlay(self.findbar)
+        self.matches, self.match_i = [], -1
+
+        # Kurze Meldung unten mittig
+        self.toast = label('', 'toastbox', halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=40, visible=False)
+        self.toast.set_can_target(False)
+        frame.add_overlay(self.toast)
+
+        self.set_content(Gtk.WindowHandle(child=frame))
+
+        for name, cb, accels in (
+                ('save', lambda *_: self.save(), ['<Control>s']),
+                ('save-as', lambda *_: self.save(as_new=True), ['<Control><Shift>s']),
+                ('open', lambda *_: self.open_dialog(), ['<Control>o']),
+                ('find', lambda *_: self.show_find(), ['<Control>f']),
+                ('close', lambda *_: self.close(), ['<Control>w']),
+                ('zoom-in', lambda *_: self.zoom(1), ['<Control>plus', '<Control>equal', '<Control>KP_Add']),
+                ('zoom-out', lambda *_: self.zoom(-1), ['<Control>minus', '<Control>KP_Subtract']),
+                ('zoom-reset', lambda *_: self.zoom(0), ['<Control>0'])):
+            a = Gio.SimpleAction.new(name, None)
+            a.connect('activate', cb)
+            self.add_action(a)
+            app.set_accels_for_action('win.' + name, accels)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect('key-pressed', self.on_key)
+        self.add_controller(keys)
+        fkeys = Gtk.EventControllerKey()
+        fkeys.connect('key-pressed', self.on_find_key)
+        self.find_entry.add_controller(fkeys)
+
+        drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        drop.connect('drop', self.on_drop)
+        self.add_controller(drop)
+
+        self.connect('close-request', self.on_close_request)
+        self.update_title()
+        self.update_status()
+        self.view.grab_focus()
+
+    # ------------------------------------------------ Anzeige
+    def apply_font(self):
+        css = Gtk.CssProvider()
+        size = CONF['schrift']
+        css.load_from_string(f'textview.page {{ font-family: Inter, "Adwaita Sans", sans-serif; font-size: {size}px; }}')
+        if getattr(self, '_font_css', None):
+            self.view.get_style_context().remove_provider(self._font_css)
+        self.view.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        self._font_css = css
+
+    def zoom(self, step):
+        CONF['schrift'] = 16 if step == 0 else max(11, min(32, CONF['schrift'] + step))
+        save_conf(CONF)
+        for w in self.app.get_windows():
+            if isinstance(w, Window):
+                w.apply_font()
+        self.show_toast(f'Schriftgröße {CONF["schrift"]}')
+
+    def display_name(self):
+        return self.file.get_basename() if self.file else 'Ohne Titel'
+
+    def update_title(self):
+        mod = self.buf.get_modified()
+        name = self.display_name()
+        self.name_lbl.set_label(name)
+        if self.file:
+            self.name_lbl.set_tooltip_text(self.file.get_parse_name())
+        self.dot.set_visible(mod)
+        self.save_btn.set_sensitive(mod or self.file is None)
+        self.set_title(('• ' if mod else '') + name + ' – Editor')
+
+    def update_status(self):
+        it = self.buf.get_iter_at_mark(self.buf.get_insert())
+        parts = [f'Zeile {it.get_line() + 1}, Spalte {it.get_line_offset() + 1}']
+        if self.file and (self.enc != 'utf-8' or self.nl == '\r\n'):
+            parts.append('Windows-Textdatei')
+        self.status.set_label('   ·   '.join(parts))
+
+    def on_changed(self):
+        if self.findbar.get_visible() and not self.loading:
+            GLib.idle_add(lambda: (self.do_find(0, keep=True), False)[1])
+
+    def show_toast(self, text, secs=2.2):
+        self.toast.set_label(text)
+        self.toast.set_visible(True)
+        self.toast_id += 1
+        tid = self.toast_id
+        GLib.timeout_add(int(secs * 1000), lambda: (tid == self.toast_id and self.toast.set_visible(False), False)[1])
+
+    def is_blank(self):
+        return self.file is None and not self.buf.get_modified() and self.buf.get_char_count() == 0
+
+    # ------------------------------------------------ Öffnen
+    def load(self, gfile):
+        try:
+            ok, data, _etag = gfile.load_contents(None)
+        except GLib.Error as e:
+            self.message('Datei lässt sich nicht öffnen', f'{gfile.get_parse_name()}\n\n{e.message}')
+            return False
+        try:
+            text, enc, bom, nl = decode(bytes(data))
+        except NotText:
+            self.message('Das ist keine Textdatei',
+                         f'„{gfile.get_basename()}“ enthält Bilder, Programmcode oder andere Daten, die der Editor nicht anzeigen kann.')
+            return False
+        self.loading = True
+        self.buf.begin_irreversible_action()
+        self.buf.set_text(text)
+        self.buf.end_irreversible_action()
+        self.buf.place_cursor(self.buf.get_start_iter())
+        self.buf.set_modified(False)
+        self.loading = False
+        self.file, self.enc, self.bom, self.nl = gfile, enc, bom, nl
+        parent = gfile.get_parent()
+        if parent and parent.get_path():
+            CONF['letzter_ordner'] = parent.get_path()
+            save_conf(CONF)
+        self.update_title()
+        self.update_status()
+        try:
+            Gtk.RecentManager.get_default().add_item(gfile.get_uri())
+        except Exception:
+            pass
+        return True
+
+    def start_dir(self):
+        if self.file and self.file.get_parent():
+            return self.file.get_parent()
+        d = CONF.get('letzter_ordner') or ''
+        return Gio.File.new_for_path(d if d and os.path.isdir(d) else HOME)
+
+    def text_filters(self):
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        f = Gtk.FileFilter(name='Textdateien')
+        for m in MIME_TYPES:
+            f.add_mime_type(m)
+        for p in ('*.txt', '*.log', '*.md', '*.ini', '*.conf', '*.csv', '*.json', '*.cfg'):
+            f.add_pattern(p)
+        store.append(f)
+        a = Gtk.FileFilter(name='Alle Dateien')
+        a.add_pattern('*')
+        store.append(a)
+        return store
+
+    def open_dialog(self):
+        d = Gtk.FileDialog(title='Textdatei öffnen', modal=True, initial_folder=self.start_dir())
+        d.set_filters(self.text_filters())
+
+        def done(dlg, res):
+            try:
+                files = dlg.open_multiple_finish(res)
+            except GLib.Error:
+                return
+            for i in range(files.get_n_items()):
+                self.app.open_in_window(files.get_item(i), prefer=self)
+        d.open_multiple(self, None, done)
+
+    def on_drop(self, _t, value, *_):
+        for f in value.get_files():
+            self.app.open_in_window(f, prefer=self)
+        return True
+
+    # ------------------------------------------------ Speichern
+    def save(self, as_new=False, then=None):
+        if self.file is None or as_new:
+            d = Gtk.FileDialog(title='Speichern unter', modal=True, initial_folder=self.start_dir(),
+                               initial_name=self.display_name() if self.file else 'Ohne Titel.txt')
+
+            def done(dlg, res):
+                try:
+                    f = dlg.save_finish(res)
+                except GLib.Error:
+                    return
+                if self.write(f) and then:
+                    then()
+            d.save(self, None, done)
+            return
+        if self.write(self.file) and then:
+            then()
+
+    def write(self, gfile):
+        s, e = self.buf.get_bounds()
+        text = self.buf.get_text(s, e, True)
+        data, enc, bom = encode(text, self.enc, self.bom, self.nl)
+        try:
+            gfile.replace_contents(data, None, False, Gio.FileCreateFlags.NONE, None)
+        except GLib.Error as err:
+            self.message('Speichern hat nicht geklappt', f'{gfile.get_parse_name()}\n\n{err.message}')
+            return False
+        self.enc, self.bom = enc, bom
+        self.file = gfile
+        self.buf.set_modified(False)
+        parent = gfile.get_parent()
+        if parent and parent.get_path():
+            CONF['letzter_ordner'] = parent.get_path()
+            save_conf(CONF)
+        self.update_title()
+        self.update_status()
+        self.show_toast('Gespeichert')
+        return True
+
+    # ------------------------------------------------ Schließen
+    def on_close_request(self, *_):
+        if self.force_close or not self.buf.get_modified():
+            return False
+        self.ask_unsaved()
+        return True
+
+    def ask_unsaved(self):
+        d = Adw.AlertDialog(heading='Änderungen speichern?',
+                            body=f'„{self.display_name()}“ hat Änderungen, die noch nicht gespeichert sind.')
+        d.add_response('cancel', 'Abbrechen')
+        d.add_response('discard', 'Nicht speichern')
+        d.add_response('save', 'Speichern')
+        d.set_response_appearance('discard', Adw.ResponseAppearance.DESTRUCTIVE)
+        d.set_response_appearance('save', Adw.ResponseAppearance.SUGGESTED)
+        d.set_default_response('save')
+        d.set_close_response('cancel')
+
+        def resp(_d, r):
+            if r == 'discard':
+                self.really_close()
+            elif r == 'save':
+                self.save(then=self.really_close)
+        d.connect('response', resp)
+        d.present(self)
+
+    def really_close(self):
+        self.force_close = True
+        self.close()
+
+    def message(self, head, body):
+        d = Adw.AlertDialog(heading=head, body=body)
+        d.add_response('ok', 'OK')
+        d.present(self)
+
+    # ------------------------------------------------ Suchen
+    def show_find(self):
+        self.findbar.set_visible(True)
+        s = self.buf.get_selection_bounds()
+        if s and s[0].get_line() == s[1].get_line():
+            self.find_entry.set_text(self.buf.get_text(s[0], s[1], False))
+        self.find_entry.grab_focus()
+        self.do_find(0)
+
+    def hide_find(self):
+        self.findbar.set_visible(False)
+        s, e = self.buf.get_bounds()
+        self.buf.remove_tag(self.found, s, e)
+        self.buf.remove_tag(self.found_cur, s, e)
+        self.find_count.set_label('')
+        self.view.grab_focus()
+
+    def do_find(self, step, keep=False):
+        s, e = self.buf.get_bounds()
+        self.buf.remove_tag(self.found, s, e)
+        self.buf.remove_tag(self.found_cur, s, e)
+        q = self.find_entry.get_text()
+        self.matches = []
+        if q:
+            it = s
+            flags = Gtk.TextSearchFlags.CASE_INSENSITIVE | Gtk.TextSearchFlags.TEXT_ONLY
+            while True:
+                r = it.forward_search(q, flags, None)
+                if not r:
+                    break
+                a, b = r
+                self.matches.append((a.get_offset(), b.get_offset()))
+                self.buf.apply_tag(self.found, a, b)
+                it = b
+        if not self.matches:
+            self.match_i = -1
+            self.find_count.set_label('Nichts gefunden' if q else '')
+            return
+        if step == 0 and not keep:
+            cur = self.buf.get_iter_at_mark(self.buf.get_insert()).get_offset()
+            self.match_i = next((i for i, m in enumerate(self.matches) if m[0] >= cur), 0)
+        elif step == 0:
+            self.match_i = min(max(self.match_i, 0), len(self.matches) - 1)
+        else:
+            self.match_i = (self.match_i + step) % len(self.matches)
+        a, b = [self.buf.get_iter_at_offset(o) for o in self.matches[self.match_i]]
+        self.buf.apply_tag(self.found_cur, a, b)
+        if not keep:
+            self.view.scroll_to_iter(a, 0.2, False, 0, 0)
+        self.find_count.set_label(f'{self.match_i + 1} von {len(self.matches)}')
+
+    def on_find_key(self, _c, keyval, _code, state):
+        if keyval == Gdk.KEY_Escape:
+            self.hide_find()
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and state & Gdk.ModifierType.SHIFT_MASK:
+            self.do_find(-1)
+            return True
+        return False
+
+    def on_key(self, _c, keyval, _code, state):
+        if keyval == Gdk.KEY_Escape and self.findbar.get_visible():
+            self.hide_find()
+            return True
+        return False
+
+
+# ---------------------------------------------------------------- Programm
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
+        self.connect('startup', self.on_startup)
+
+    def on_startup(self, *_):
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
+        css = Gtk.CssProvider()
+        css.load_from_data(CSS, -1)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        a = Gio.SimpleAction.new('new', None)
+        a.connect('activate', lambda *_: self.new_window())
+        self.add_action(a)
+        self.set_accels_for_action('app.new', ['<Control>n'])
+
+    def new_window(self):
+        w = Window(self)
+        w.present()
+        return w
+
+    def do_activate(self):
+        if TEST:
+            return self.test_view()
+        self.new_window()
+
+    def do_open(self, files, n, hint):
+        for f in files:
+            self.open_in_window(f)
+
+    def open_in_window(self, gfile, prefer=None):
+        for w in self.get_windows():  # schon offen? dann dorthin
+            if isinstance(w, Window) and w.file and w.file.equal(gfile):
+                w.present()
+                return w
+        w = prefer if prefer and prefer.is_blank() else None
+        if w is None:
+            w = next((x for x in self.get_windows() if isinstance(x, Window) and x.is_blank()), None)
+        created = w is None
+        if created:
+            w = Window(self)
+        w.load(gfile)
+        w.present()
+        return w
+
+    # nur für Bildschirmfotos
+    def test_view(self):
+        p = '/tmp/Einkaufsliste.txt'
+        with open(p, 'w') as f:
+            f.write('Einkaufsliste für Samstag\n\n- Haferflocken\n- Bananen\n- Milch (Hafer)\n- Kaffee, ganze Bohnen\n'
+                    '- Brot vom Bäcker\n- Tomaten, Gurke, Paprika\n- Spülmittel\n\n'
+                    'Nicht vergessen:\nPaket bei der Post abholen, Abholschein liegt im Flur.\n'
+                    'Geschenk für Mama: Tee aus dem kleinen Laden am Markt.\n')
+        w = self.open_in_window(Gio.File.new_for_path(p))
+        w.set_default_size(980, 720)
+        end = w.buf.get_end_iter()
+        if 'geaendert' in TEST or 'speichern' in TEST:
+            w.buf.insert(end, 'Kerzen für den Tisch\n')
+            w.buf.place_cursor(w.buf.get_end_iter())
+        if 'suchen' in TEST:
+            w.show_find()
+            w.find_entry.set_text('für')
+            w.do_find(0)
+        if 'speichern' in TEST:
+            GLib.timeout_add(600, lambda: (w.ask_unsaved(), False)[1])
+        if 'leer' in TEST:
+            w.really_close()
+            self.new_window()
+
+
+if __name__ == '__main__':
+    if '--version' in sys.argv:
+        print(f'Editor {VERSION}')
+        sys.exit(0)
+    sys.exit(App().run(sys.argv))
