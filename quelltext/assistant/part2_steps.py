@@ -643,6 +643,38 @@ def leiste_undo():
         return True, ''
     return [Job('user', 'Obere Leiste wie vorher', work)]
 
+
+# --- Eigene Apps: „Aktualisieren“, wenn auf GitHub eine neuere Fassung liegt
+def installed_version(rpm=None, cmd=None):
+    if rpm:
+        code, out = run(['rpm', '-q', '--qf', '%{VERSION}', rpm], 10)
+        if code == 0 and re.match(r'^[0-9.]+$', out.strip()):
+            return out.strip()
+    if cmd:
+        exe = cmd if has(cmd) else os.path.join(HOME, '.local', 'bin', cmd)
+        if has(cmd) or os.path.exists(exe):
+            code, out = run([exe, '--version'], 15)
+            m = re.findall(r'\d+(?:\.\d+)+', out)
+            if code == 0 and m:
+                return m[-1]
+    return None
+
+
+def with_update(base, pattern, rpm=None, cmd=None, where='dist', repo=None):
+    def c():
+        st = base()
+        if st != 'ok':
+            return st
+        mine = installed_version(rpm, cmd)
+        if not mine:
+            return st  # Fassung unbekannt: nicht drängen
+        try:
+            n = newest(repo or APPS_REPO, where, pattern)
+        except Exception:
+            n = None
+        return 'update' if n and ver_tuple(n[0]) > ver_tuple(mine) else st
+    return c
+
 # --- einzelne Prüfungen
 
 def chk_updates():
@@ -1073,31 +1105,31 @@ def build_steps():
              lambda: flatpak_job('com.discordapp.Discord', 'Discord'), open_cmd=open_flatpak('com.discordapp.Discord')))
     add(Step('capture', A, 'Feder Capture', 'L',
              'Bildschirmfotos und Videos, mit Einzeichnen und Texterkennung. Kürzel: Strg+Alt+S Bereich, Strg+Alt+R Video, Strg+Alt+F Fenster.',
-             chk_cmd('feder-capture'), lambda: feder_term_job('Capture', r'^capture-([0-9.]+)-installieren\.sh$'),
+             with_update(chk_cmd('feder-capture'), r'^capture-([0-9.]+)-installieren\.sh$', cmd='feder-capture'), lambda: feder_term_job('Capture', r'^capture-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-capture']))
     add(Step('control', A, 'Feder Control', 'L',
              'Updates, Geräte, Rollback und dein Bitwarden-Server. Den Server richtest du später direkt in Control ein.',
-             chk_cmd('feder-control'), lambda: feder_term_job('Control', r'^control-([0-9.]+)-installieren\.sh$'),
+             with_update(chk_cmd('feder-control'), r'^control-([0-9.]+)-installieren\.sh$', cmd='feder-control'), lambda: feder_term_job('Control', r'^control-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-control']))
     add(Step('editor', A, 'Feder Editor', 'L',
              'Einfacher Texteditor ohne Formatierung, öffnet Textdateien und Protokolle.',
-             chk_cmd('feder-editor'), lambda: feder_term_job('Editor', r'^editor-([0-9.]+)-installieren\.sh$'),
+             with_update(chk_cmd('feder-editor'), r'^editor-([0-9.]+)-installieren\.sh$', cmd='feder-editor'), lambda: feder_term_job('Editor', r'^editor-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-editor']))
-    add(Step('faceid', A, 'Feder FaceID', 'L', 'Gesichtserkennung einrichten und testen.', chk_cmd('faceid'),
+    add(Step('faceid', A, 'Feder FaceID', 'L', 'Gesichtserkennung einrichten und testen.', with_update(chk_cmd('faceid'), r'^faceid-([0-9.]+)-installieren\.sh$', cmd='faceid'),
              lambda: feder_term_job('FaceID', r'^faceid-([0-9.]+)-installieren\.sh$'), open_cmd=['faceid']))
     add(Step('files', A, 'Feder Files', 'L', 'Dateien mit deinen Ordnerbildern in der Leiste.', chk_files,
              files_job, open_cmd=['feder-files']))
-    add(Step('notes', A, 'Feder Notes', 'L', 'Aufgaben und Notizen, abgeglichen mit dem Handy.', chk_app(None, ('feder-note', 'feder-pad')),
+    add(Step('notes', A, 'Feder Notes', 'L', 'Aufgaben und Notizen, abgeglichen mit dem Handy.', with_update(chk_app(None, ('feder-note', 'feder-pad')), r'^feder-note-([0-9.]+)-\d+\.fc\d+\.noarch\.rpm$', rpm='feder-note'),
              lambda: feder_rpm_job('Notes', r'^feder-note-([0-9.]+)-\d+\.fc\d+\.noarch\.rpm$', 'dist', APPS_REPO),
              open_cmd=['feder-note']))
-    add(Step('office', A, 'Feder Office', 'L', 'Texte, Tabellen und Präsentationen.', chk_app(None, ('feder-office',)),
+    add(Step('office', A, 'Feder Office', 'L', 'Texte, Tabellen und Präsentationen.', with_update(chk_app(None, ('feder-office',)), r'feder-office-([0-9.]+)-linux-x86_64\.rpm$', rpm='feder-office', where='releases', repo=OFFICE_REPO),
              lambda: feder_rpm_job('Office', r'feder-office-([0-9.]+)-linux-x86_64\.rpm$', 'releases', OFFICE_REPO),
              open_cmd=['feder-office']))
-    add(Step('printer', A, 'Feder Printer', 'L', 'Drucken, Scannen und Tonerstand an einem Ort. Deinen Drucker verbindest du danach direkt in Printer.', chk_cmd('feder-printer'),
+    add(Step('printer', A, 'Feder Printer', 'L', 'Drucken, Scannen und Tonerstand an einem Ort. Deinen Drucker verbindest du danach direkt in Printer.', with_update(chk_cmd('feder-printer'), r'^printer-([0-9.]+)-installieren\.sh$', cmd='feder-printer'),
              lambda: feder_term_job('Printer', r'^printer-([0-9.]+)-installieren\.sh$'), open_cmd=['feder-printer']))
     add(Step('tresor', A, 'Feder Tresor', 'L',
              'Öffnet und schließt deinen verschlüsselten Ordner. Wartet, bis du unter Cloud einen Ordner verschlüsselt hast.',
-             chk_tresor_app, lambda: feder_term_job('Tresor', r'^tresor-([0-9.]+)-installieren\.sh$'),
+             with_update(chk_tresor_app, r'^tresor-([0-9.]+)-installieren\.sh$', cmd='feder-tresor'), lambda: feder_term_job('Tresor', r'^tresor-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-tresor']))
     add(Step('proton', A, 'Proton Mail', 'L', 'E-Mail-App von Proton.', chk_app('me.proton.Mail', ('proton-mail',)),
              lambda: flatpak_job('me.proton.Mail', 'Proton Mail'), open_cmd=open_flatpak('me.proton.Mail')))
