@@ -102,10 +102,39 @@ export default class FederSchnellmenue extends Extension {
         } catch (e) {
             this._mon = null;
         }
+        // Tiling Shell: der Kachel-Editor (addChrome, Klasse „layout-editor“) liegt über der Leiste. Mit „Obere Leiste
+        // ausblenden“ deckt er sie ab, das Speichern-Symbol ist dann nicht klickbar. Solange er offen ist: Leiste darüber.
+        this._ui = Main.layoutManager.uiGroup;
+        this._uiAddedId = this._ui.connect('child-added', (_g, child) => this._watchEditor(child));
         this._schedule();
     }
 
+    _watchEditor(child) {
+        if (!child.has_style_class_name?.('layout-editor'))
+            return;
+        const panel = Main.layoutManager.panelBox;
+        if (!panel || panel.get_parent() !== this._ui)
+            return;
+        if (!this._panelNext) {   // ursprünglicher Platz der Leiste
+            const kids = this._ui.get_children();
+            this._panelNext = kids[kids.indexOf(panel) + 1] ?? null;
+        }
+        this._ui.set_child_above_sibling(panel, child);
+        child.connect('destroy', () => {
+            if (this._ui.get_children().some(c => c !== child && c.has_style_class_name?.('layout-editor')))
+                return;
+            const next = this._panelNext;
+            this._panelNext = null;
+            if (next && next.get_parent() === this._ui && panel.get_parent() === this._ui)
+                this._ui.set_child_below_sibling(panel, next);
+        });
+    }
+
     disable() {
+        if (this._uiAddedId) {
+            this._ui.disconnect(this._uiAddedId);
+            this._uiAddedId = 0;
+        }
         if (this._timer)
             GLib.source_remove(this._timer);
         this._timer = 0;
