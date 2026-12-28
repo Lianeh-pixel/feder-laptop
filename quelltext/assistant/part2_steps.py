@@ -690,9 +690,24 @@ def brave_own_fix():
         open(f, 'w', encoding='utf-8').write(re.sub(r'^Icon=.*$', 'Icon=' + name, txt, flags=re.M))
 
 
+# Netflix lädt nicht, solange Brave Shields an sind (Lia 28.12.): Shields nur für Netflix aus, per Brave-Richtlinie.
+# Gilt für Brave als rpm und als Flatpak (das Flatpak liest /etc/brave/policies vom System).
+BRAVE_POLICY = '/etc/brave/policies/managed/feder-assistant.json'
+SHIELDS_AUS = ('netflix',)
+
+
+def brave_shields_needed():
+    if not brave_cmd():
+        return False
+    aus = set(STATE.get('webapps_aus', []))
+    return any(w not in aus for w in SHIELDS_AUS) and not os.path.exists(BRAVE_POLICY)
+
+
 def chk_webapps():
     if not brave_cmd():
         return 'ok' if not webapps_missing() else 'wartet'
+    if brave_shields_needed():
+        return 'update'
     if webapps_wrong_name() or webapps_wrong_class() or webapps_wrong_icon() or brave_own_apps():
         return 'update'
     return 'ok' if not webapps_missing() else 'offen'
@@ -794,7 +809,8 @@ def webapps_job():
             for j in symbole_jobs():
                 j.payload()
         return True, ''
-    return [Job('user', 'Web-Apps werden angelegt', work)]
+    return [Job('user', 'Web-Apps werden angelegt', work),
+            Job('root', 'Netflix in Brave wird freigegeben', lambda: ['brave-shields'] if brave_shields_needed() else None)]
 
 
 # --- Keine Zahlen-Blasen an den App-Symbolen im Dock (Dash to Dock)

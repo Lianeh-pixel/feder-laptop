@@ -105,6 +105,10 @@ sudo install -D -o root -g root -m644 -t /usr/share/feder-assistant/anmeldebild-
 if [ -d /usr/share/gnome-shell/extensions/feder-anmeldebild@lianehpixel.github.io ] || [ -f /etc/dconf/db/gdm.d/99-feder-assistant ]; then
   sudo /usr/libexec/feder-assistant-helper anmeldebild-auffrischen >/dev/null 2>&1 || true
 fi
+# Netflix-Web-App vorhanden: Brave Shields nur für Netflix aus (sonst lädt Netflix nicht)
+if [ ! -f /etc/brave/policies/managed/feder-assistant.json ] && grep -qil "netflix" "$HOME"/.local/share/applications/*.desktop 2>/dev/null; then
+  sudo /usr/libexec/feder-assistant-helper brave-shields >/dev/null 2>&1 || true
+fi
 sudo install -D -o root -g root -m644 -t /usr/share/feder-assistant/firefox "$WORK"/firefox/*.xpi
 sudo install -o root -g root -m644 "$WORK/$APPID.policy" /usr/share/polkit-1/actions/$APPID.policy
 

@@ -166,6 +166,18 @@ step() {
 </policyconfig>
 POL
       chmod 644 /usr/share/polkit-1/actions/com.bitwarden.Bitwarden.policy ;;
+    brave-shields)
+      # Brave Shields nur für Netflix aus (sonst lädt Netflix nicht)
+      mkdir -p /etc/brave/policies/managed
+      cat > /etc/brave/policies/managed/feder-assistant.json <<'POL'
+{
+  "BraveShieldsDisabledForUrls": [
+    "https://www.netflix.com",
+    "https://netflix.com"
+  ]
+}
+POL
+      chmod 644 /etc/brave/policies/managed/feder-assistant.json ;;
     brave)
       rpm -q dnf-plugins-core >/dev/null 2>&1 || dnf -y install dnf-plugins-core
       [ -f /etc/yum.repos.d/brave-browser.repo ] || dnf config-manager addrepo --from-repofile=https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo || return 1
