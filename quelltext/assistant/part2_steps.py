@@ -1501,7 +1501,7 @@ def build_steps():
     st.undo = dockfarbe_undo
     add(st)
     st = Step('ordnen', 'Aussehen', 'App-Übersicht ordnen', 'A',
-              'Seite 1: Streaming und Spiele, darunter Alltags-Apps und die Ordner Tools, System und Gnome. Die alte Ordnung wird gesichert.',
+              'Seite 1: was du im Alltag brauchst. Seite 2: Gelegentliches und Ordner nur für GNOME-Apps. Lange Namen werden gekürzt. Die alte Ordnung wird gesichert.',
               chk_ordnen, ordnen_jobs)
     st.undo = ordnen_undo
     add(st)

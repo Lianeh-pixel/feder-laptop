@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""App-Übersicht ordnen (Feder): häufig Genutztes vorn, Seltenes in Ordnern.
+"""App-Übersicht ordnen (Feder): Seite 1 Alltag, Seite 2 gelegentlich, Ordner nur für GNOME-Apps.
 
   python3 uebersicht-ordnen.py            ordnen (alte Ordnung wird vorher gesichert)
   python3 uebersicht-ordnen.py --zurueck  alte Ordnung wiederherstellen
@@ -9,19 +9,22 @@ Fehlende Apps werden übersprungen, die Lücken rücken auf. Apps, die hier nich
 vorkommen, bleiben erhalten (GNOME hängt sie hinten an). Das Dock bleibt, wie es ist.
 """
 import json
+import warnings
 import os
 import subprocess
 import sys
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 HOME = os.path.expanduser('~')
 STATE_DIR = os.path.join(HOME, '.local/state/feder-assistant')
 BACKUP = os.path.join(STATE_DIR, 'uebersicht-ordnung-vorher.json')
 MARK = os.path.join(STATE_DIR, 'uebersicht-ordnung')
-FASSUNG = '1'
+FASSUNG = '3'
 FOLDERS = '/org/gnome/desktop/app-folders/'
 
 # (Name in der Übersicht, mögliche Kennungen) — gesucht wird nach Kennung, dann nach Name
-FREIZEIT = [
+ALLTAG = [
     ('Netflix', ['feder-web-netflix']),
     ('YouTube', ['feder-web-youtube']),
     ('Prime Video', ['feder-web-prime', 'feder-web-primevideo']),
@@ -30,26 +33,33 @@ FREIZEIT = [
     ('PS5 Remote Play', ['io.github.streetpea.Chiaki4deck', 'chiaki']),
     ('Discord', ['com.discordapp.Discord', 'discord']),
     ('Pen&Paper', []),
-]
-ALLTAG = [
     ('Bitwarden', ['com.bitwarden.desktop', 'bitwarden']),
     ('Tresor', ['io.github.lianehpixel.FederTresor', 'feder-tresor']),
     ('Google Maps', ['feder-web-maps', 'feder-web-googlemaps']),
-    ('Capture', ['io.github.lianehpixel.FederCapture', 'feder-capture']),
     ('Taschenrechner', ['org.gnome.Calculator']),
 ]
-TOOLS = [
+GELEGENTLICH = [
+    ('Control', ['io.github.lianehpixel.FederControl']),
+    ('Assistant', ['io.github.lianehpixel.FederAssistant']),
+    ('FaceID', ['io.github.lianehpixel.FaceID']),
+    ('Capture', ['io.github.lianehpixel.FederCapture', 'feder-capture']),
+    ('Brave', ['com.brave.Browser', 'brave-browser']),
     ('Printer', ['io.github.lianehpixel.FederPrinter', 'feder-printer']),
     ('Editor', ['io.github.lianehpixel.FederEditor', 'feder-editor']),
-    ('Brave', ['com.brave.Browser', 'brave-browser']),
     ('Terminal', ['org.gnome.Ptyxis', 'org.gnome.Terminal', 'org.gnome.Console']),
 ]
-SYSTEM = [
-    ('Assistant', ['io.github.lianehpixel.FederAssistant']),
-    ('Control', ['io.github.lianehpixel.FederControl']),
-    ('FaceID', ['io.github.lianehpixel.FaceID']),
-]
-TOOLS_ID = 'feder-tools'
+# GNOME-Apps für Formate (Videos, Bilder, Musik …) → Ordner „Gnome“, übrige GNOME-Apps → Ordner „System“
+FORMAT_CATS = {'AudioVideo', 'Audio', 'Video', 'Graphics', 'Photography', 'Viewer', 'Office', 'TextEditor', 'Player'}
+GNOME_EXTRA = {'yelp', 'nm-connection-editor', 'org.freedesktop.MalcontentControl', 'simple-scan',
+               'org.fedoraproject.MediaWriter', 'gnome-system-monitor', 'org.freedesktop.GnomeAbrt', 'gnome-abrt',
+               'system-config-printer', 'org.freedesktop.Piper', 'firewall-config', 'setroubleshoot',
+               'org.gnome.Extensions', 'com.mattjakeman.ExtensionManager', 'ca.desrt.dconf-editor'}
+OLD_FOLDERS = ('feder-tools', 'Tools')
+PAGE = 16  # Plätze, die auf eine Seite sicher passen
+# kurze Namen, damit sie in der Übersicht nicht abgeschnitten werden
+KURZ = {'PS5 Remote Play': 'PS5', 'Google Maps': 'Maps', 'Taschenrechner': 'Rechner'}
+KURZ_STAND = os.path.join(STATE_DIR, 'kurznamen.json')
+USER_APPS = os.path.join(HOME, '.local/share/applications')
 
 
 def run(cmd, inp=None):
@@ -105,7 +115,7 @@ def find(apps, name, ids):
             if want.lower() in aid.lower():
                 return aid
     for aid, n in apps.items():
-        if n.strip().lower() == name.lower():
+        if n.strip().lower() in (name.lower(), KURZ.get(name, '').lower()):
             return aid
     for aid, n in apps.items():
         if n.strip().lower().startswith(name.lower()):
@@ -144,6 +154,106 @@ def backup():
         json.dump(data, f)
 
 
+def is_gnome(aid):
+    base = aid[:-8] if aid.endswith('.desktop') else aid
+    return base.startswith('org.gnome.') or base.startswith('gnome-') or base in GNOME_EXTRA
+
+
+def app_categories(aid):
+    import gi
+    gi.require_version('Gio', '2.0')
+    from gi.repository import Gio
+    try:
+        info = Gio.DesktopAppInfo.new(aid)
+    except TypeError:
+        info = None
+    return set((info.get_categories() or '').strip(';').split(';')) if info else set()
+
+
+def ensure_folder(fl, children, name):
+    fid = find_folder(fl, name)
+    if fid:
+        return fid
+    fid = 'feder-' + name.lower()
+    children.append(fid)
+    gset('org.gnome.desktop.app-folders.folder', 'name', f"'{name}'", folder_path(fid))
+    fl[fid] = (name, [])
+    return fid
+
+
+def app_file(aid):
+    import gi
+    gi.require_version('Gio', '2.0')
+    from gi.repository import Gio
+    try:
+        info = Gio.DesktopAppInfo.new(aid)
+    except TypeError:
+        return None
+    return info.get_filename() if info else None
+
+
+def shorten(aid, short):
+    """Sichtbaren Namen kürzen. Liegt der Starter nicht im eigenen Ordner, entsteht dort eine Kopie
+    mit derselben Kennung: sie ersetzt das Original (keine doppelte App) und übersteht App-Updates."""
+    src = app_file(aid)
+    if not src:
+        return
+    dst = os.path.join(USER_APPS, aid)
+    try:
+        stand = json.load(open(KURZ_STAND, encoding='utf-8'))
+    except (OSError, ValueError):
+        stand = {}
+    lines = open(src, encoding='utf-8').read().splitlines()
+    main, old, new = False, [], []
+    for line in lines:
+        if line.startswith('['):
+            main = line.strip() == '[Desktop Entry]'
+            new.append(line)
+            if main:
+                new.append('Name=' + short)
+            continue
+        key = line.split('=', 1)[0].strip()
+        if main and (key == 'Name' or key.startswith('Name[')):
+            old.append(line)
+            continue
+        new.append(line)
+    if aid not in stand:
+        stand[aid] = {'kopie': os.path.abspath(src) != os.path.abspath(dst), 'namen': old}
+    os.makedirs(USER_APPS, exist_ok=True)
+    with open(dst, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(new) + '\n')
+    os.makedirs(STATE_DIR, exist_ok=True)
+    json.dump(stand, open(KURZ_STAND, 'w', encoding='utf-8'))
+
+
+def unshorten():
+    try:
+        stand = json.load(open(KURZ_STAND, encoding='utf-8'))
+    except (OSError, ValueError):
+        return
+    for aid, info in stand.items():
+        f = os.path.join(USER_APPS, aid)
+        if not os.path.exists(f):
+            continue
+        if info.get('kopie'):
+            os.remove(f)
+            continue
+        out, main = [], False
+        for line in open(f, encoding='utf-8').read().splitlines():
+            if line.startswith('['):
+                main = line.strip() == '[Desktop Entry]'
+                out.append(line)
+                if main:
+                    out += info.get('namen', [])
+                continue
+            key = line.split('=', 1)[0].strip()
+            if main and (key == 'Name' or key.startswith('Name[')):
+                continue
+            out.append(line)
+        open(f, 'w', encoding='utf-8').write('\n'.join(out) + '\n')
+    os.remove(KURZ_STAND)
+
+
 def arrange():
     if not gget('org.gnome.shell', 'app-picker-layout'):
         print('GNOME Shell nicht gefunden, nichts geändert.')
@@ -152,6 +262,7 @@ def arrange():
     backup()
     fl = folders()
     children = strlist(gget('org.gnome.desktop.app-folders', 'folder-children'))
+    favs = set(strlist(gget('org.gnome.shell', 'favorite-apps')))
 
     def pick(lst):
         found = []
@@ -160,49 +271,71 @@ def arrange():
             if aid and aid not in found:
                 found.append(aid)
         return found
-    tools = pick(TOOLS)
-    system_add = pick(SYSTEM)
+    alltag = pick(ALLTAG)
+    gelegentlich = pick(GELEGENTLICH)
+    for name, ids in ALLTAG + GELEGENTLICH:
+        aid = find(apps, name, ids)
+        if aid and name in KURZ and apps[aid] != KURZ[name]:
+            shorten(aid, KURZ[name])
+            apps[aid] = KURZ[name]
+    fixed = set(alltag) | set(gelegentlich)
 
-    # Ordner Tools anlegen bzw. ergänzen
-    tid = find_folder(fl, TOOLS_ID, 'Tools')
-    if not tid:
-        tid = TOOLS_ID
-        children.append(tid)
-        gset('org.gnome.desktop.app-folders', 'folder-children', gv_list(children))
-        gset('org.gnome.desktop.app-folders.folder', 'name', "'Tools'", folder_path(tid))
-        fl[tid] = ('Tools', [])
-    sid = find_folder(fl, 'System')
-    gid = find_folder(fl, 'Gnome')
-    targets = {tid: tools}
-    if sid:
-        targets[sid] = system_add
-    moved = set(tools) | (set(system_add) if sid else set())
-    for fid, (_n, fapps) in fl.items():
+    # alte Ordner wie „Tools“ auflösen
+    for fid in [f for f in fl if f in OLD_FOLDERS or fl[f][0] in OLD_FOLDERS]:
+        children.remove(fid) if fid in children else None
+        run(['dconf', 'reset', '-f', folder_path(fid)])
+        del fl[fid]
+    gset('org.gnome.desktop.app-folders', 'folder-children', gv_list(children))
+
+    sid = ensure_folder(fl, children, 'System')
+    gid = ensure_folder(fl, children, 'Gnome')
+    gset('org.gnome.desktop.app-folders', 'folder-children', gv_list(children))
+
+    # Ordner enthalten nur GNOME-Apps; GNOME-Apps ohne Ordner kommen nach System bzw. Gnome
+    in_folder = set()
+    for _f, (_n, fa) in fl.items():
+        in_folder |= set(fa)
+    rest_gnome = [a for a in apps if is_gnome(a) and a not in fixed and a not in favs and a not in in_folder]
+    add = {sid: [], gid: []}
+    for a in sorted(rest_gnome, key=lambda x: apps[x].lower()):
+        add[gid if app_categories(a) & FORMAT_CATS else sid].append(a)
+    for fid, (_n, fapps) in list(fl.items()):
         p = folder_path(fid)
-        new = [a for a in fapps if a not in moved or a in targets.get(fid, [])]
-        for a in targets.get(fid, []):
-            if a not in new:
-                new.append(a)
+        new = [a for a in fapps if is_gnome(a) and a not in fixed] + [a for a in add.get(fid, []) if a not in fapps]
         if new != fapps:
             gset('org.gnome.desktop.app-folders.folder', 'apps', gv_list(new), p)
-        cats = strlist(gget('org.gnome.desktop.app-folders.folder', 'categories', p))
-        if cats:  # Ordner nach Kategorie: verschobene Apps dort ausschließen
+        cats = set(strlist(gget('org.gnome.desktop.app-folders.folder', 'categories', p)))
+        if cats:  # Ordner nach Kategorie: eigene und fest platzierte Apps dort ausschließen
             ex = strlist(gget('org.gnome.desktop.app-folders.folder', 'excluded-apps', p))
-            add = [a for a in moved if a not in targets.get(fid, []) and a not in ex]
-            if add:
-                gset('org.gnome.desktop.app-folders.folder', 'excluded-apps', gv_list(ex + add), p)
+            out = [a for a in apps if a not in ex and (not is_gnome(a) or a in fixed) and app_categories(a) & cats]
+            if out:
+                gset('org.gnome.desktop.app-folders.folder', 'excluded-apps', gv_list(ex + out), p)
+        fl[fid] = (_n, new)
 
-    # Seite 1: Freizeit, dann Alltag, dann die Ordner
+    # Seite 1 Alltag, Seite 2 Gelegentliches + alle übrigen eigenen Apps, dazu die beiden Ordner
     in_folder = set()
-    for fid, (_n, fapps) in folders().items():
-        in_folder |= set(fapps)
-    order = [a for a in pick(FREIZEIT) + pick(ALLTAG) if a not in in_folder]
-    order += [f for f in (tid, sid, gid) if f]
-    page = ', '.join(f"'{i}': <{{'position': <{n}>}}>" for n, i in enumerate(order))
-    gset('org.gnome.shell', 'app-picker-layout', f'[{{{page}}}]')
+    for _f, (_n, fa) in fl.items():
+        in_folder |= set(fa)
+    page1 = [a for a in alltag if a not in favs]
+    others = sorted((a for a in apps if a not in fixed and a not in favs and a not in in_folder and not is_gnome(a)),
+                    key=lambda x: apps[x].lower())
+    page2 = [a for a in gelegentlich if a not in favs] + others
+    folders_ = [f for f in (sid, gid) if f]
+    pages = [page1]
+    if len(page2) + len(folders_) <= PAGE:
+        pages.append(page2 + folders_)
+    else:
+        pages += [page2, folders_]
+    # restliche Ordner (z. B. eigene von früher) ans Ende
+    extra = [f for f in children if f not in folders_]
+    pages[-1] += extra
+
+    def page_txt(items):
+        return '{' + ', '.join(f"'{i}': <{{'position': <{n}>}}>" for n, i in enumerate(items)) + '}'
+    gset('org.gnome.shell', 'app-picker-layout', '[' + ', '.join(page_txt(p) for p in pages if p) + ']')
     with open(MARK, 'w') as f:
         f.write(FASSUNG + '\n')
-    print(f'Geordnet: {len(order)} Plätze auf Seite 1, {len(tools)} Apps in Tools.')
+    print(f'Geordnet: Seite 1 {len(page1)} Apps, Seite 2 {len(page2)} Apps, Ordner System und Gnome.')
     return 0
 
 
@@ -212,6 +345,7 @@ def restore():
     except (OSError, ValueError):
         print('Keine gesicherte Ordnung gefunden.')
         return 1
+    unshorten()
     run(['dconf', 'reset', '-f', FOLDERS])
     if data.get('folders'):
         run(['dconf', 'load', FOLDERS], data['folders'])
