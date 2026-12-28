@@ -441,7 +441,7 @@ class Window(Adw.ApplicationWindow):
         self.h_ring.add('num', num)
         self.h_ring.add('check', icon('check', TEXT, 44, 1.6))
         p.body.append(self.h_ring)
-        p.heading('Schaue nach …', '', top=28)
+        p.heading('', '', top=28)
         self.h_title, self.h_sub = p.h1, p.sub
         tiles = Gtk.Box(halign=Gtk.Align.CENTER, margin_top=40, homogeneous=True)
         self.tiles = {}
@@ -944,6 +944,10 @@ class Window(Adw.ApplicationWindow):
 
     # ---------- Assistenten
     def start_assist(self, s):
+        if s.id == 'energie':
+            return self.a_energie(s)
+        if s.id == 'webapps':
+            return self.a_webapps(s)
         {'tastatur': self.a_keyboard, 'wecken': self.a_wake, 'finger': self.a_finger, 'gesicht': self.a_face,
          'bitwarden': self.a_bitwarden, 'cloud': self.a_cloud, 'mauszeiger': self.a_cursor,
          'verschluesseln': self.a_encrypt, 'wiederherstellung': self.a_recovery, 'autostart': self.a_autostart, 'diashow': self.a_diashow, 'secureboot': self.a_secureboot}.get(s.assist, lambda: self.a_manual(s))()
@@ -1118,6 +1122,71 @@ class Window(Adw.ApplicationWindow):
             s.check()
             self.go('steps')
         p.buttons(button('Fertig', 'main', done, 236))
+        self.put('assist', p)
+
+    def a_energie(self, s):
+        bat, ac = power_now()
+        sel = {'akku': bat, 'strom': ac}
+        p = self.assist_page('power', PETROL, 'Energie', 'Bereitschaft nach', back='home')
+        rows = []
+        for key, name in (('akku', 'Im Akkubetrieb'), ('strom', 'Am Strom')):
+            l = label(name, 'sub', center=True)
+            l.set_margin_top(26)
+            p.body.append(l)
+            chips = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER, margin_top=10)
+            for text, secs in POWER_CHOICES:
+                c = Gtk.Button(label=text)
+                c.add_css_class('card')
+                c.set_size_request(120, 52)
+                c.connect('clicked', lambda _b, k=key, v=secs: (sel.update({k: v}), refresh()))
+                chips.append(c)
+                rows.append((key, secs, c))
+            p.body.append(chips)
+
+        def refresh():
+            for key, secs, c in rows:
+                (c.add_css_class if sel[key] == secs else c.remove_css_class)('sel')
+
+        def apply():
+            power_set(sel['akku'], sel['strom'])
+            s.check()
+            self.go('home')
+        p.buttons(button('Abbrechen', 'second', lambda: self.go('home'), 236), button('Übernehmen', 'main', apply, 236))
+        refresh()
+        self.put('assist', p)
+
+    def a_webapps(self, s):
+        p = self.assist_page('apps', PETROL, 'Web-Apps', 'Welche Web-Apps willst du?', back='home')
+        grid = Gtk.Grid(column_spacing=64, row_spacing=14, halign=Gtk.Align.CENTER)
+        grid.set_margin_top(28)
+        want = {}
+        for i, (wid, name, _u, _k) in enumerate(WEBAPPS):
+            box = Gtk.Box(spacing=16)
+            l = label(name, 'row-name')
+            l.set_hexpand(True)
+            l.set_size_request(170, -1)
+            on = webapp_on(wid) if not TEST else wid != 'googlemaps'
+            sw = Gtk.Switch(active=on, valign=Gtk.Align.CENTER)
+            want[wid] = (on, sw)
+            box.append(l)
+            box.append(sw)
+            grid.attach(box, i % 2, i // 2, 1, 1)
+        p.body.append(grid)
+
+        def apply():
+            changes = [(wid, sw.get_active()) for wid, (on, sw) in want.items() if sw.get_active() != on]
+            if not changes:
+                return self.go('home')
+
+            def work():
+                for wid, on in changes:
+                    ok, msg = webapp_set(wid, on)
+                    if not ok:
+                        return False, msg
+                return True, ''
+            st = Step('webapps-wahl', s.cat, 'Web-Apps', 'A', '', lambda: 'offen', lambda: [Job('user', 'Web-Apps werden angepasst', work)])
+            self.run_steps([st], back='home')
+        p.buttons(button('Abbrechen', 'second', lambda: self.go('home'), 236), button('Übernehmen', 'main', apply, 236))
         self.put('assist', p)
 
     INTERVALS = [('5 Min.', 300), ('15 Min.', 900), ('1 Stunde', 3600), ('1 Tag', 86400)]

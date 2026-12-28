@@ -5,6 +5,7 @@
 # immer hell, Grund #F7F9F8, Feder-Verlauf am oberen Rand, alles mittig in einer Spalte,
 # keine Kästen, Linien oder Menüs, höchstens zwei Knöpfe pro Ansicht.
 import cairo
+import math
 
 W, H = 1000, 720
 COL = 500  # Breite der Spalte
@@ -166,6 +167,50 @@ def terminal_cmd(term, inner):
 def clear(box):
     while (c := box.get_first_child()):
         box.remove(c)
+
+
+class Ladekreis(Gtk.DrawingArea):
+    """Ladeanzeige wie beim Startbildschirm (ohne Schloss): 24 Punkte, umlaufender Schweif in Feder-Farben,
+    eine Runde pro 1,2 Sekunden. Auf hellem Grund: ruhende Punkte dunkelgrau statt weiß."""
+    N, RUNDE = 24, 1.2
+    FARBEN = [(0x1B, 0x8C, 0x91), (0x23, 0x91, 0x6A), (0xB5, 0x81, 0x18), (0xBE, 0x42, 0x5F)]
+
+    def __init__(self, size=120):
+        super().__init__(content_width=size, content_height=size, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        self.size = size
+        self.set_draw_func(self.draw)
+        self.update_property([Gtk.AccessibleProperty.LABEL], ['Lädt'])
+        self.add_tick_callback(lambda w, clock: (w.queue_draw(), True)[1])
+
+    @classmethod
+    def mix(cls, t):
+        t = max(0.0, min(1.0, t))
+        seg = t * 3
+        i = min(int(seg), 2)
+        f = seg - i
+        a, b = cls.FARBEN[i], cls.FARBEN[i + 1]
+        return tuple((a[j] + (b[j] - a[j]) * f) / 255 for j in range(3))
+
+    def draw(self, area, cr, w, h):
+        k = self.size / 320  # Startbildschirm: Kranz mit Radius 150 bei 1920 Pixel Breite
+        R = 150 * k
+        cx, cy = w / 2, h / 2
+        kopf = int(time.monotonic() / self.RUNDE * self.N) % self.N
+        for i in range(self.N):
+            wk = -math.pi / 2 + 2 * math.pi * i / self.N
+            x, y = cx + R * math.cos(wk), cy + R * math.sin(wk)
+            ab = (kopf - i) % self.N
+            if ab < 8:
+                rgb, d = self.mix(ab / 7), (20 - ab * 1.4) * k
+                cr.set_source_rgba(*rgb, 0.22)  # leichter Schein
+                cr.arc(x, y, d * 0.85, 0, 2 * math.pi)
+                cr.fill()
+                cr.set_source_rgb(*rgb)
+            else:
+                d = 11 * k
+                cr.set_source_rgba(0x1F / 255, 0x2B / 255, 0x2D / 255, 0.16)
+            cr.arc(x, y, d / 2, 0, 2 * math.pi)
+            cr.fill()
 
 
 class Ring(Gtk.Overlay):

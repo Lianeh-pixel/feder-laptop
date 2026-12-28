@@ -213,7 +213,9 @@ def prep_done(self):
 def _build_home(self):
     if not self.checked:
         p = Page(self)
-        p.heading('Schaue nach …', '', top=300)
+        lk = Ladekreis(120)
+        lk.set_margin_top(300)
+        p.body.append(lk)
         self.put('home', p)
         return
     if not self.prep_done():
@@ -316,6 +318,13 @@ def konfig_detail(self, s):
         return pm_name()
     if s.id == 'cloud' and s.status == 'ok':
         return ', '.join(sorted({os.path.basename(p) for r, p, u, sub in cloud_dirs() if os.path.ismount(p)}))
+    if s.id == 'energie' and s.status == 'ok':
+        bat, ac = power_now()
+        return f'Akku {power_text(bat)} · Strom {power_text(ac)}'
+    if s.id == 'updates' and STATE.get('updates_um'):
+        return 'Zuletzt ' + time.strftime('%d.%m. %H:%M', time.localtime(STATE['updates_um']))
+    if s.id == 'webapps' and s.status == 'ok':
+        return ', '.join(n for wid, n, _u, _k in WEBAPPS if webapp_on(wid)) or 'Keine'
     if s.status == 'passt-nicht':
         return 'Passt nicht zu deiner GNOME-Version'
     return ''
@@ -326,13 +335,13 @@ WAIT_TEXT = {'tresor': 'Ordner verschlüsseln', 'webapps': 'Brave', 'dockzahlen'
 SECTIONS = {
     'Aussehen': [('Hintergrund und Zeiger', ['hintergrund', 'diashow', 'mauszeiger']),
                  ('Dock', ['dock', 'dockhide', 'dockmulti', 'dockfarbe', 'dockzahlen']),
-                 ('Oberfläche', ['leiste', 'ordnen', 'pfeiltasten', 'uebersicht', 'uhr', 'papirus', 'symbole']),
+                 ('Oberfläche', ['leiste', 'ordnen', 'pfeiltasten', 'uebersicht', 'uhr', 'papirus', 'symbole', 'inter']),
                  ('Erweiterungen', ['perfection', 'quick', 'tiling'])],
     'Apps': [('Allgemein', ['flathub', 'autostart', 'webapps']),
              ('Feder-Apps', ['capture', 'control', 'editor', 'faceid', 'files', 'notes', 'office', 'printer', 'tresor']),
              ('Weitere Apps', ['brave', 'claude', 'discord', 'proton', 'steam', 'chiaki'])],
     'System': [('Updates', ['updates']), ('Energie', ['energie', 'akku', 'akkuprozent', 'zuklappen', 'wecken']),
-               ('Start und Sicherheit', ['tastatur', 'startbildschirm', 'secureboot']), ('Schrift', ['inter'])],
+               ('Start und Sicherheit', ['tastatur', 'startbildschirm', 'secureboot'])],
     'Anmeldung': [('Entsperren', ['finger', 'gesicht']), ('Aussehen', ['profilbild', 'anmeldebild'])],
     'Passwortmanager': [('', ['passwortmanager', 'bitwarden', 'wiederherstellung'])],
     'Cloud': [('', ['cloud', 'verschluesseln'])],
@@ -431,13 +440,18 @@ def konfig_rows(self, cat):
         seen |= {x.id for x in group}
         if not group:
             continue
+        group = [x for x in group if not (x.status == 'ok' and x.id in HIDE_WHEN_OK)]
+        if not group:
+            continue
         if title and len(secs) > 1:
             h = label(title, 'sechead')
             h.set_margin_top(22)
             h.set_margin_bottom(6)
             box.append(h)
         for x in sorted(group, key=lambda x: ids.index(x.id) if ids and x.id in ids else 99):
-            box.append(self.konfig_row(x))
+            r = self.konfig_row(x)
+            if r is not None:
+                box.append(r)
     return box
 
 
@@ -472,16 +486,23 @@ def konfig_row(self, s):
         sw.connect('notify::active', toggled)
         right.append(sw)
     elif s.status == 'ok':
+        open_cmd = s.open_cmd or (['feder-tresor'] if s.id == 'verschluesseln' and has('feder-tresor') else None)
         if s.id in CHANGEABLE:
             right.append(icon('chev', MUTED, 18, 1.8))
             act = lambda s=s: self.start_assist(s)
-        elif s.kind == 'L' and s.open_cmd:
+        elif s.id == 'updates':
+            b = Gtk.Button(label='Aktualisieren')
+            b.add_css_class('pill')
+            b.add_css_class('soft')
+            b.connect('clicked', lambda *_: self.run_steps([s], back='home'))
+            right.append(b)
+        elif open_cmd:
             b = Gtk.Button(label='Öffnen')
             b.add_css_class('openlink')
-            b.connect('clicked', lambda *_: start(s.open_cmd))
+            b.connect('clicked', lambda *_: start(open_cmd))
             right.append(b)
         else:
-            right.append(icon('check', GREEN, 20, 2.2))
+            return None  # nichts einzustellen: kein nackter Haken (Lia 28.12.)
     elif s.status == 'wartet':
         right.append(label('Wartet auf ' + WAIT_TEXT.get(s.id, WAITS_FOR.get(s.id, '')), 'muted'))
     elif s.status == 'passt-nicht':

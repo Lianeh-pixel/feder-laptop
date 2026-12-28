@@ -417,7 +417,10 @@ WantedBy=default.target
 
     # ---------- nur für Bildschirmfotos
     def test_jump(self, what):
-        if what.startswith('run:'):
+        if what == 'laden':
+            self.checked = False
+            self.build_home()
+        elif what.startswith('run:'):
             self.run_steps([self.step(what[4:])], back='home' if what.startswith('run:') and os.environ.get('FA_BACK') else 'steps')
         elif what == 'steps-refresh':  # Prüfung endet, während „Alle Schritte“ offen ist
             self.show_steps('System')

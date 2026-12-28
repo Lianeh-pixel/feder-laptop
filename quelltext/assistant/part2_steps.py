@@ -253,7 +253,17 @@ def ext_step(sid, name, uuid, explain):
             ok, msg = ext_install(uuid)
             return ok, msg
         return [Job('user', f'{name} wird installiert', work)]
-    return Step(sid, 'Aussehen', name, 'A', explain, check, jobs)
+    st = Step(sid, 'Aussehen', name, 'A', explain, check, jobs)
+    st.undo = lambda: [Job('user', f'{name} wird ausgeschaltet', lambda: (ext_disable(uuid), ''))]
+    return st
+
+
+def ext_disable(uuid):
+    run(['gnome-extensions', 'disable', uuid], 20)
+    exts = re.findall(r"'([^']+)'", gget('org.gnome.shell', 'enabled-extensions') or '')
+    if uuid in exts:
+        gset('org.gnome.shell', 'enabled-extensions', '[' + ', '.join(f"'{x}'" for x in exts if x != uuid) + ']')
+    return True
 
 
 def manual_step(sid, name, explain, check=None, assist='manuell'):
@@ -394,7 +404,30 @@ def webapps_wrong_name():
 
 def webapps_missing():
     names = webapp_names()
-    return [w for w in WEBAPPS if not os.path.exists(webapp_file(w[0])) and not names & set(w[3])]
+    aus = set(STATE.get('webapps_aus', []))
+    return [w for w in WEBAPPS if w[0] not in aus and not os.path.exists(webapp_file(w[0])) and not names & set(w[3])]
+
+
+def webapp_on(wid):
+    w = next(x for x in WEBAPPS if x[0] == wid)
+    return os.path.exists(webapp_file(wid)) or bool(webapp_names() & set(w[3]))
+
+
+def webapp_set(wid, on):
+    """Einzelne Web-App ein- oder ausschalten (aus = nur unser Starter weg, Abwahl gemerkt)."""
+    aus = set(STATE.get('webapps_aus', []))
+    (aus.discard if on else aus.add)(wid)
+    STATE['webapps_aus'] = sorted(aus)
+    save_state(STATE)
+    if on:
+        return webapps_job()[0].payload()
+    for pre in (webapp_prefix(), '', 'com.brave.Browser.'):
+        try:
+            os.remove(webapp_file(wid, pre))
+        except OSError:
+            pass
+    run(['update-desktop-database', '-q', APPS_DIR], 30)
+    return True, ''
 
 
 HICOLOR_APPS = os.path.join(HOME, '.local', 'share', 'icons', 'hicolor')
@@ -631,6 +664,14 @@ def job_dock_badges():
                 return False, out.strip()
         return True, ''
     return [Job('user', 'Zahlen an den App-Symbolen werden ausgeblendet', work)]
+
+
+def dock_badges_undo():
+    def work():
+        for k in DOCK_KEYS:
+            run(['dconf', 'reset', f'/org/gnome/shell/extensions/dash-to-dock/{k}'], 10)
+        return True, ''
+    return [Job('user', 'Zahlen werden wieder gezeigt', work)]
 
 
 # --- Diashow als Hintergrund (GNOME-eigene Hintergrund-XML, Bilder werden lokal kopiert,
@@ -1196,10 +1237,20 @@ def job_inter():
             Job('user', 'Schrift wird eingestellt', fonts)]
 
 
+def inter_undo():
+    def w():
+        run(['gsettings', 'reset', 'org.gnome.desktop.interface', 'font-name'], 10)
+        run(['gsettings', 'reset', 'org.gnome.desktop.interface', 'document-font-name'], 10)
+        return True, ''
+    return [Job('user', 'Schrift wird zurückgestellt', w)]
+
+
 POWER = 'org.gnome.settings-daemon.plugins.power'
 
 
 def chk_power():
+    if STATE.get('wahl', {}).get('energie'):
+        return 'ok'  # selbst gewählte Zeiten
     ok = (gget(POWER, 'sleep-inactive-battery-type') == 'suspend' and
           (gget(POWER, 'sleep-inactive-battery-timeout') or '').endswith('1200') and
           gget(POWER, 'power-button-action') == 'suspend')
@@ -1214,6 +1265,34 @@ def job_power():
         gset(POWER, 'power-button-action', "'suspend'")
         return True, ''
     return [Job('user', 'Energiesparen wird eingestellt', w)]
+
+
+POWER_CHOICES = [('10 Min.', 600), ('20 Min.', 1200), ('30 Min.', 1800), ('1 Stunde', 3600), ('Nie', 0)]
+
+
+def power_now():
+    def one(kind):
+        if gget(POWER, f'sleep-inactive-{kind}-type') == "'nothing'":
+            return 0
+        try:
+            return int((gget(POWER, f'sleep-inactive-{kind}-timeout') or '0').split()[-1])
+        except ValueError:
+            return 0
+    return one('battery'), one('ac')
+
+
+def power_set(bat, ac):
+    for kind, secs in (('battery', bat), ('ac', ac)):
+        gset(POWER, f'sleep-inactive-{kind}-type', "'suspend'" if secs else "'nothing'")
+        if secs:
+            gset(POWER, f'sleep-inactive-{kind}-timeout', str(secs))
+    gset(POWER, 'power-button-action', "'suspend'")
+    STATE.setdefault('wahl', {})['energie'] = {'akku': bat, 'strom': ac}
+    save_state(STATE)
+
+
+def power_text(secs):
+    return next((n for n, v in POWER_CHOICES if v == secs), f'{secs // 60} Min.')
 
 
 def chk_lid():
@@ -1349,6 +1428,21 @@ def set_papirus():
     return True, ''
 
 
+def papirus_undo():
+    def w():
+        if lia_theme_active():
+            lines = open(LIA_THEME_INDEX, encoding='utf-8').read().splitlines()
+            lines = ['Inherits=Adwaita,hicolor' if l.startswith('Inherits=') else l for l in lines]
+            open(LIA_THEME_INDEX, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+            gset('org.gnome.desktop.interface', 'icon-theme', "'Adwaita'")
+            time.sleep(1)
+            gset('org.gnome.desktop.interface', 'icon-theme', f"'{LIA_THEME}'")
+        else:
+            run(['gsettings', 'reset', 'org.gnome.desktop.interface', 'icon-theme'], 10)
+        return True, ''
+    return [Job('user', 'Standard-Symbole werden eingestellt', w)]
+
+
 def job_papirus():
     return [Job('root', 'Symbole werden installiert', ['dnf-install', 'papirus-icon-theme']),
             Job('user', 'Symbole werden eingestellt', set_papirus)]
@@ -1364,6 +1458,14 @@ def job_clock():
         gset('org.gnome.desktop.interface', 'clock-show-seconds', 'true')
         return True, ''
     return [Job('user', 'Uhr wird eingestellt', w)]
+
+
+def clock_undo():
+    def w():
+        gset('org.gnome.desktop.interface', 'clock-show-weekday', 'false')
+        gset('org.gnome.desktop.interface', 'clock-show-seconds', 'false')
+        return True, ''
+    return [Job('user', 'Uhr wird zurückgestellt', w)]
 
 
 def chk_avatar():
@@ -1437,6 +1539,14 @@ def job_akku():
                          'EnableChargeThreshold', 'b', 'true'], 120)
         return code == 0, out[-300:]
     return [Job('user', 'Ladegrenze wird eingeschaltet', w)]
+
+
+def akku_undo():
+    def w():
+        code, out = run(['busctl', 'call', 'org.freedesktop.UPower', battery_path(), 'org.freedesktop.UPower.Device',
+                         'EnableChargeThreshold', 'b', 'false'], 120)
+        return code == 0, out[-300:]
+    return [Job('user', 'Ladegrenze wird ausgeschaltet', w)]
 
 
 def chk_drucker():
@@ -1516,6 +1626,11 @@ def chk_batpct():
 def job_batpct():
     return [Job('user', 'Akku in Prozent wird eingeschaltet',
                 lambda: (gset('org.gnome.desktop.interface', 'show-battery-percentage', 'true'), ''))]
+
+
+def batpct_undo():
+    return [Job('user', 'Akku in Prozent wird ausgeschaltet',
+                lambda: (gset('org.gnome.desktop.interface', 'show-battery-percentage', 'false'), ''))]
 
 
 # --- Apps beim Anmelden: gleiche Einträge in ~/.config/autostart wie Control (Bereich Autostart)
@@ -1671,7 +1786,7 @@ def build_steps():
     add = S.append
     # System
     add(Step('updates', 'System', 'Updates', 'A', 'Installiert alle Updates für Fedora und die Flatpak-Apps.', chk_updates, job_updates))
-    add(Step('flathub', 'System', 'Flathub', 'A', 'Schaltet Flathub ein, die Quelle, aus der viele Apps kommen.', chk_flathub,
+    add(Step('flathub', 'Apps', 'Flathub', 'A', 'Schaltet Flathub ein, die Quelle, aus der viele Apps kommen.', chk_flathub,
              lambda: [Job('root', 'Flathub wird eingeschaltet', ['flathub'])]))
     add(Step('tastatur', 'System', 'Tastatur beim Start', 'S',
              'Stellt die Tastatur für das Festplatten-Passwort auf Deutsch, vorher kommt eine Sicherheitsfrage.', chk_keymap, assist='tastatur'))
@@ -1686,22 +1801,31 @@ def build_steps():
     add(Step('secureboot', 'System', 'Secure Boot', 'S',
              'Schützt den Start vor fremder Software. Einschalten geht nur im BIOS, Assistant prüft vorher und zeigt dir jeden Schritt.',
              chk_secureboot, assist='secureboot'))
-    add(Step('inter', 'System', 'Schrift Inter', 'A', 'Installiert die Schrift Inter, die alle Feder-Apps nutzen, und stellt sie ein.', chk_inter, job_inter))
+    st = Step('inter', 'Aussehen', 'Schrift Inter', 'A', 'Installiert die Schrift Inter, die alle Feder-Apps nutzen, und stellt sie ein.', chk_inter, job_inter)
+    st.undo = inter_undo
+    add(st)
     # nur Laptop
     if is_laptop():
         add(Step('energie', 'System', 'Energiesparen', 'A',
                  'Im Akkubetrieb nach 20 Minuten Bereitschaft, am Strom nie, und der Einschaltknopf schickt in Bereitschaft.',
                  chk_power, job_power, sub='Laptop'))
-        add(Step('zuklappen', 'System', 'Zuklappen am Monitor', 'A',
-                 'Am Monitor passiert beim Zuklappen nichts, unterwegs geht der Laptop in Bereitschaft.', chk_lid,
-                 lambda: [Job('root', 'Zuklappen wird eingestellt', ['lid-docked'])], sub='Laptop'))
-        add(Step('wecken', 'System', 'Wecken am Dock', 'A',
-                 'Weckt den zugeklappten Laptop, sobald du ihn am Dock ansteckst.', chk_wake,
-                 lambda: [Job('root', 'Wecken am Dock wird eingeschaltet', ['usb-wakeup'])], sub='Laptop'))
-        add(Step('akkuprozent', 'System', 'Akku in Prozent', 'A', 'Zeigt oben neben dem Akku-Symbol den Ladestand in Prozent.',
-                 chk_batpct, job_batpct, sub='Laptop'))
-        add(Step('akku', 'System', 'Akku schonen', 'A',
-                 'Lädt den Akku nicht ganz voll, damit er länger hält. Nur, wenn dein Laptop das anbietet.', chk_akku, job_akku, sub='Laptop'))
+        st = Step('zuklappen', 'System', 'Zuklappen am Monitor', 'A',
+                  'Am Monitor passiert beim Zuklappen nichts, unterwegs geht der Laptop in Bereitschaft.', chk_lid,
+                  lambda: [Job('root', 'Zuklappen wird eingestellt', ['lid-docked'])], sub='Laptop')
+        add(st)
+        st = Step('wecken', 'System', 'Wecken am Dock', 'A',
+                  'Weckt den zugeklappten Laptop, sobald du ihn am Dock ansteckst.', chk_wake,
+                  lambda: [Job('root', 'Wecken am Dock wird eingeschaltet', ['usb-wakeup'])], sub='Laptop')
+        st.undo = lambda: [Job('root', 'Wecken am Dock wird ausgeschaltet', ['usb-wakeup-weg'])]
+        add(st)
+        st = Step('akkuprozent', 'System', 'Akku in Prozent', 'A', 'Zeigt oben neben dem Akku-Symbol den Ladestand in Prozent.',
+                  chk_batpct, job_batpct, sub='Laptop')
+        st.undo = batpct_undo
+        add(st)
+        st = Step('akku', 'System', 'Akku schonen', 'A',
+                  'Lädt den Akku nicht ganz voll, damit er länger hält. Nur, wenn dein Laptop das anbietet.', chk_akku, job_akku, sub='Laptop')
+        st.undo = akku_undo
+        add(st)
     # Anmeldung
     add(Step('finger', 'Anmeldung', 'Fingerabdruck', 'S', 'Nimmt deinen Fingerabdruck auf, nur wenn ein Leser da ist. Gilt am Sperrbildschirm und bei Bestätigungen, nach Neustart oder Abmelden nicht.', chk_finger, assist='finger'))
     add(Step('gesicht', 'Anmeldung', 'Gesicht', 'S',
@@ -1776,7 +1900,9 @@ def build_steps():
     add(st)
     add(Step('mauszeiger', 'Aussehen', 'Mauszeiger', 'A', 'Feder-Mauszeiger „Tropfen“. Ändern: anderer Zeiger oder einen neuen suchen.',
              chk_cursor, cursor_job, assist='mauszeiger'))
-    add(Step('papirus', 'Aussehen', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus))
+    st = Step('papirus', 'Aussehen', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus)
+    st.undo = papirus_undo
+    add(st)
     add(ext_step('dock', 'Dash to Dock', 'dash-to-dock@micxgx.gmail.com', 'Zeigt die Apps dauerhaft in einem Dock.'))
     st = Step('dockhide', 'Aussehen', 'Dock immer ausblenden', 'A',
               'Das Dock ist versteckt und kommt sofort, wenn du mit der Maus den unteren Rand berührst.',
@@ -1812,16 +1938,20 @@ def build_steps():
               chk_uebersicht, uebersicht_jobs)
     st.undo = uebersicht_undo
     add(st)
-    add(Step('dockzahlen', 'Aussehen', 'Keine Zahlen am Dock', 'A',
-             'Blendet die Zahlen-Blasen an den App-Symbolen im Dock aus. Benachrichtigungen kommen weiter.',
-             chk_dock_badges, job_dock_badges))
+    st = Step('dockzahlen', 'Aussehen', 'Keine Zahlen am Dock', 'A',
+              'Blendet die Zahlen-Blasen an den App-Symbolen im Dock aus. Benachrichtigungen kommen weiter.',
+              chk_dock_badges, job_dock_badges)
+    st.undo = dock_badges_undo
+    add(st)
     add(ext_step('perfection', 'Just Perfection', 'just-perfection-desktop@just-perfection',
                  'Blendet Teile der Oberfläche aus, die du nicht brauchst.'))
     add(ext_step('quick', 'Quick Settings Tweaks', 'quick-settings-tweaks@qwreey',
                  'Mehr Ordnung im Schnellmenü oben rechts, nur wenn es passt.'))
     add(ext_step('tiling', 'Tiling Shell', 'tilingshell@ferrarodomenico.com',
                  'Fenster rasten in festen Bereichen ein, zum Beispiel drei Spalten, nur wenn es passt.'))
-    add(Step('uhr', 'Aussehen', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock))
+    st = Step('uhr', 'Aussehen', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock)
+    st.undo = clock_undo
+    add(st)
     st = manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar)
     st.cat = 'Anmeldung'
     add(st)
@@ -1839,7 +1969,10 @@ def build_steps():
 
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
 # Erledigte Schritte, die man später noch anpassen möchte: zeigen „Ändern“ statt nur einen Haken
-CHANGEABLE = {'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild', 'anmeldebild'}
+CHANGEABLE = {'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild', 'anmeldebild',
+              'energie', 'webapps'}
+# Was sich nicht sicher einstellen lässt (Start, Verschlüsselung), erscheint in den Einstellungen nur, wenn etwas zu tun ist
+HIDE_WHEN_OK = {'flathub', 'tastatur', 'secureboot', 'wiederherstellung', 'zuklappen'}
 WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Apps', 'dockzahlen': 'Aussehen', 'dockfarbe': 'Aussehen', 'dockhide': 'Aussehen', 'dockmulti': 'Aussehen'}
 
 CATS = ['Anmeldung', 'Passwortmanager', 'Aussehen', 'Apps', 'Cloud', 'System']

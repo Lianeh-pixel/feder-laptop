@@ -45,6 +45,12 @@ step() {
       mkdir -p /etc/systemd/logind.conf.d
       printf '[Login]\n# Feder Assistant: am Monitor bewirkt Zuklappen nichts\nHandleLidSwitchDocked=ignore\n' > /etc/systemd/logind.conf.d/50-feder-dock.conf
       systemctl kill -s HUP systemd-logind 2>/dev/null || true ;;
+    usb-wakeup-weg)
+      rm -f /etc/udev/rules.d/71-feder-dock-wecken.rules
+      for d in /sys/bus/pci/devices/*; do
+        [ "$(cat "$d/class" 2>/dev/null)" = 0x0c0330 ] && [ -w "$d/power/wakeup" ] && echo disabled > "$d/power/wakeup"
+      done
+      udevadm control --reload-rules ;;
     usb-wakeup)
       # USB-Controller dürfen wecken: Anstecken am Dock weckt den zugeklappten Laptop
       printf '%s\n' '# Feder Assistant: Wecken durch USB-C-Dock' \
