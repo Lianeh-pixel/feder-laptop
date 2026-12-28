@@ -269,6 +269,9 @@ def home_settings(self):
     side.append(Gtk.Box(height_request=34))
     split.append(side)
     right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, margin_start=50, margin_end=56)
+    kopf = os.environ.get('FA_KOPF') or 'C'  # Lia 28.12.: Kopf ohne Kasten, Entwurf C (A/B nur für Entwürfe)
+    if kopf:
+        return self.home_settings_entwurf(kopf, cat, page, split, right)
     h = label(cat, 'h1')
     h.set_margin_top(76)
     right.append(h)
@@ -283,6 +286,119 @@ def home_settings(self):
     rows.set_margin_top(14)
     rows.set_margin_bottom(30)
     content.append(rows)
+    sw = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+    sw.set_child(content)
+    right.append(sw)
+    split.append(right)
+    page.body.append(split)
+    split.set_vexpand(True)
+    self.put('home', page)
+
+
+def _bg_thumb(self, w, h):
+    uri = gget(BG, 'picture-uri') or ''
+    path = urllib.parse.unquote(uri[7:]) if uri.startswith('file://') else ''
+    if chk_diashow() == 'ok' or not os.path.isfile(path):
+        pics = sorted(glob.glob(os.path.join(DIASHOW_DIR, '*.jpg')) + glob.glob(os.path.join(DIASHOW_DIR, '*.png')))
+        path = pics[0] if pics else bg_paths(BACKGROUNDS[0][1])[0]
+    area = Gtk.DrawingArea(content_width=w, content_height=h, valign=Gtk.Align.CENTER)
+    try:
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, w * 2, h * 2, False)
+
+        def draw(_a, cr, ww, hh, pb=pb):
+            r = 14
+            cr.new_sub_path()
+            cr.arc(ww - r, r, r, -1.5708, 0)
+            cr.arc(ww - r, hh - r, r, 0, 1.5708)
+            cr.arc(r, hh - r, r, 1.5708, 3.1416)
+            cr.arc(r, r, r, 3.1416, 4.7124)
+            cr.close_path()
+            cr.clip()
+            cr.scale(ww / pb.get_width(), hh / pb.get_height())
+            Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+            cr.paint()
+        area.set_draw_func(draw)
+    except GLib.Error:
+        pass
+    return area
+
+
+def link_rows(self, cat):
+    """Verknüpfungen als normale Zeilen (Entwurf)."""
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    links = CAT_LINKS.get(cat, [])
+    if not links:
+        return None
+    h = label('Mehr', 'sechead')
+    h.set_margin_top(22)
+    h.set_margin_bottom(6)
+    box.append(h)
+    glyphs = {'Control': 'system', 'Tastatur': 'keyboard', 'Bildschirme': 'monitor', 'Profil sichern': 'download', 'Profil laden': 'history'}
+    for txt, fn, ext in links:
+        inner = Gtk.Box(spacing=16)
+        ib = Gtk.Box(width_request=28, valign=Gtk.Align.CENTER)
+        ib.append(icon(glyphs.get(txt, 'system'), TEXT2, 22, 1.5))
+        inner.append(ib)
+        inner.append(text_rows(txt, ''))
+        inner.append(icon('out' if ext else 'chev', MUTED, 18, 1.8))
+        inner.add_css_class('kcard')
+        b = Gtk.Button()
+        b.add_css_class('kcardbtn')
+        b.set_child(inner)
+        b.connect('clicked', lambda *_b, f=fn: f())
+        box.append(b)
+    return box
+
+
+def home_settings_entwurf(self, kopf, cat, page, split, right):
+    g, col = CAT_ICON.get(cat, ('system', PETROL))
+    content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_end=10)
+    value = ''  # aktueller Wert stünde gleich darunter in der ersten Zeile
+    if kopf == 'A':  # Symbol + Titel auf dem Verlauf, dann gleich die Zeilen
+        hb = Gtk.Box(spacing=16, margin_top=76)
+        hb.append(icon(g, col, 34, 1.6))
+        hb.append(label(cat, 'h1'))
+        right.append(hb)
+    elif kopf == 'B':  # nur Titel; bei Aussehen das Hintergrundbild ohne Karte, anklickbar
+        h = label(cat, 'h1')
+        h.set_margin_top(76)
+        right.append(h)
+        if cat == 'Aussehen':
+            b = Gtk.Button(halign=Gtk.Align.START)
+            b.add_css_class('kcardbtn')
+            b.set_child(self._bg_thumb(560, 150))
+            b.set_margin_top(18)
+            b.connect('clicked', lambda *_: self.start_assist(self.step('hintergrund')))
+            content.append(b)
+    else:  # C: großes Symbol (bei Aussehen das Bild) links, Titel und aktueller Wert daneben, ohne Kasten
+        hb = Gtk.Box(spacing=22, margin_top=60, halign=Gtk.Align.START)
+        if cat == 'Aussehen':
+            b = Gtk.Button()
+            b.add_css_class('kcardbtn')
+            b.set_child(self._bg_thumb(150, 86))
+            b.connect('clicked', lambda *_: self.start_assist(self.step('hintergrund')))
+            hb.append(b)
+        else:
+            circ = Gtk.Box(halign=Gtk.Align.START, valign=Gtk.Align.CENTER, width_request=80, height_request=80, hexpand=False)
+            circ.add_css_class('heroicon')
+            ib = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True)
+            ib.append(icon(g, col, 36, 1.4))
+            circ.append(ib)
+            hb.append(circ)
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+        t.append(label(cat, 'h1'))
+        if value:
+            t.append(label(value, 'row-detail'))
+        hb.append(t)
+        right.append(hb)
+    rows = self.konfig_rows(cat)
+    rows.set_margin_top(10)
+    content.append(rows)
+    lr = self.link_rows(cat)
+    if lr:
+        content.append(lr)
+    content.set_margin_bottom(30)
+    self.h_sub = label('', 'sub')
     sw = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
     sw.set_child(content)
     right.append(sw)
@@ -625,7 +741,7 @@ def konfig_row(self, s):
     return inner
 
 
-for _f in (prep_open, prep_done, home_welcome, home_settings, konfig_detail, konfig_row, konfig_rows, konfig_hero):
+for _f in (prep_open, prep_done, home_welcome, home_settings, _bg_thumb, link_rows, home_settings_entwurf, konfig_detail, konfig_row, konfig_rows, konfig_hero):
     setattr(Window, _f.__name__, _f)
 Window.build_home = _build_home
 
