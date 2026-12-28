@@ -372,13 +372,14 @@ def home_settings_entwurf(self, kopf, cat, page, split, right):
             content.append(b)
     else:  # C: großes Symbol (bei Aussehen das Bild) links, Titel und aktueller Wert daneben, ohne Kasten
         hb = Gtk.Box(spacing=22, margin_top=60, halign=Gtk.Align.START)
-        if cat == 'Aussehen':
-            b = Gtk.Button()
+        if cat == 'Aussehen':  # Lia 28.12.: Symbol wie die anderen, Bild darunter wie Entwurf B
+            b = Gtk.Button(halign=Gtk.Align.START)
             b.add_css_class('kcardbtn')
-            b.set_child(self._bg_thumb(150, 86))
+            b.set_child(self._bg_thumb(560, 150))
+            b.set_margin_top(12)
             b.connect('clicked', lambda *_: self.start_assist(self.step('hintergrund')))
-            hb.append(b)
-        else:
+            content.append(b)
+        if True:
             circ = Gtk.Box(halign=Gtk.Align.START, valign=Gtk.Align.CENTER, width_request=80, height_request=80, hexpand=False)
             circ.add_css_class('heroicon')
             ib = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True)
