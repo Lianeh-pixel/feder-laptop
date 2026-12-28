@@ -39,7 +39,7 @@
                 circ.append(ib)
                 box.append(circ)
             else:
-                box.append(icon('p-' + kind if var == 'A' else 'cloud', PETROL if connected else '#7A8B8B', 30))
+                box.append(icon('p-' + kind if var == 'A' else 'cloud', PETROL if connected else '#4F6163', 30))
             box.append(label(name, 'cardname', center=True))
             if connected:
                 box.append(label('Verbunden', 'cardsub', center=True))

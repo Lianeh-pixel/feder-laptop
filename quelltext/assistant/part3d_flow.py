@@ -107,8 +107,47 @@ button.card { background-color: transparent; }
 button.card:hover { background-color: rgba(255,255,255,.4); }
 button.card.sel { background-color: rgba(255,255,255,.8); box-shadow: inset 0 0 0 2px #17777C; }
 '''
+# Lia 28.12. („So übernehmen“): Mischung aus der Usability-Prüfung, alle Texte ≥ 4,5:1
+FLAT_M = b'''
+.side { background-color: transparent; }
+button.siderow:hover { background-color: rgba(255,255,255,.45); }
+button.siderow.sel { background-color: rgba(255,255,255,.85); }
+.heroicon { background-color: transparent; }
+.hero { background-color: transparent; }
+.sechead { color: #46575A; font-size: 13px; font-weight: 700; letter-spacing: .4px; }
+.kgroup { background-color: rgba(255,255,255,.72); border-radius: 14px; }
+.kgroup .kcard { background-color: transparent; border-radius: 0; }
+.kgroup button.kcardbtn { border-radius: 0; }
+.kgroup button.kcardbtn:hover .kcard { background-color: rgba(255,255,255,.6); }
+.ksep { background-color: rgba(31,43,45,.09); min-height: 1px; margin-left: 62px; margin-right: 18px; }
+button.pill.soft { background: rgba(23,119,124,.16); color: #0F6468; }
+button.pill.soft:hover { background: rgba(23,119,124,.26); }
+button.linkchip { background-color: rgba(255,255,255,.72); color: #0F6468; }
+.stepname { color: #34474A; }
+button.card { background-color: rgba(255,255,255,.6); box-shadow: inset 0 0 0 1px rgba(31,43,45,.10); }
+button.card:hover { background-color: rgba(255,255,255,.8); }
+button.card.sel { background-color: rgba(255,255,255,.92); box-shadow: inset 0 0 0 2.5px #17777C; }
+.bgtile { background-color: rgba(255,255,255,.72); }
+'''
 if os.environ.get('FA_FLAT') in ('A', 'B'):
     CSS = CSS + FLAT_COMMON + (FLAT_A if os.environ['FA_FLAT'] == 'A' else FLAT_B)
+else:
+    CSS = CSS + FLAT_M
+
+
+def _grouped(box):
+    """Ein Kasten je Abschnitt mit Trennlinien (statt einem je Zeile)."""
+    g = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    g.add_css_class('kgroup')
+    box.append(g)
+
+    def add(w):
+        if g.get_first_child() is not None:
+            sp = Gtk.Box()
+            sp.add_css_class('ksep')
+            g.append(sp)
+        g.append(w)
+    return add
 
 
 
@@ -530,6 +569,7 @@ def link_rows(self, cat):
     h.set_margin_top(22)
     h.set_margin_bottom(6)
     box.append(h)
+    add = _grouped(box)
     glyphs = {'Control': 'system', 'Tastatur': 'keyboard', 'Bildschirme': 'monitor', 'Profil sichern': 'download', 'Profil laden': 'history'}
     for txt, fn, ext in links:
         inner = Gtk.Box(spacing=16)
@@ -543,7 +583,7 @@ def link_rows(self, cat):
         b.add_css_class('kcardbtn')
         b.set_child(inner)
         b.connect('clicked', lambda *_b, f=fn: f())
-        box.append(b)
+        add(b)
     return box
 
 
@@ -845,10 +885,12 @@ def konfig_rows(self, cat):
             h.set_margin_top(22)
             h.set_margin_bottom(6)
             box.append(h)
+        add = None
         for x in sorted(group, key=lambda x: ids.index(x.id) if ids and x.id in ids else 99):
             r = self.konfig_row(x)
             if r is not None:
-                box.append(r)
+                add = add or _grouped(box)
+                add(r)
     return box
 
 
