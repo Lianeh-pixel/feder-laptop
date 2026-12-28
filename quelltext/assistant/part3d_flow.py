@@ -6,7 +6,7 @@ PHASES = [('Preparation', PETROL), ('Authentication', GREEN), ('Credentials', OC
           ('Secure Boot', RASP)]
 PREP_GROUPS = [
     ('Design', ['hintergrund', 'mauszeiger', 'dock', 'dockhide', 'leiste', 'dockfarbe', 'uebersicht', 'pfeiltasten', 'dockzahlen',
-                'perfection', 'tiling', 'uhr', 'papirus', 'schnellmenue']),
+                'perfection', 'tiling', 'uhr', 'arbeitsflaechen', 'papirus', 'schnellmenue']),
     ('Energie', ['energie', 'akku', 'akkuprozent']),
     ('System', ['updates', 'tastatur', 'startbildschirm', 'inter', 'skalierung', 'barrierefreiheit', 'zuklappen', 'wecken']),
     ('Apps', ['flathub', 'brave', 'claude', 'discord', 'proton', 'steam', 'capture', 'control', 'editor', 'faceid',
@@ -800,7 +800,7 @@ WAIT_TEXT = {'tresor': 'Tresor unter Cloud', 'webapps': 'Brave', 'dockzahlen': '
 SECTIONS = {
     'Design': [('Hintergrund und Zeiger', ['hintergrund', 'diashow', 'mauszeiger']),
                  ('Dock', ['dock', 'dockgroesse', 'dockhide', 'dockmulti', 'dockfarbe', 'dockzahlen']),
-                 ('Oberfläche', ['leiste', 'schnellmenue', 'appuebersicht', 'pfeiltasten', 'uhr', 'symbolschrift', 'designopt'])],
+                 ('Oberfläche', ['leiste', 'schnellmenue', 'appuebersicht', 'pfeiltasten', 'arbeitsflaechen', 'uhr', 'symbolschrift', 'designopt'])],
     'Apps': [('Allgemein', ['flathub', 'autostart', 'webapps']),
              ('Feder-Apps', ['capture', 'control', 'editor', 'faceid', 'files', 'notes', 'office', 'printer', 'tresor']),
              ('Weitere Apps', ['firefox', 'brave', 'claude', 'discord', 'proton', 'steam', 'chiaki'])],
@@ -814,7 +814,7 @@ SECTIONS = {
 
 STEP_GLYPH = {
     'hintergrund': 'image', 'diashow': 'image', 'mauszeiger': 'pointer', 'dock': 'apps', 'dockhide': 'apps', 'dockmulti': 'monitor',
-    'dockfarbe': 'brush', 'dockzahlen': 'apps', 'dockgroesse': 'apps', 'leiste': 'monitor', 'uebersicht': 'search', 'uhr': 'history', 'papirus': 'star',
+    'dockfarbe': 'brush', 'dockzahlen': 'apps', 'dockgroesse': 'apps', 'leiste': 'monitor', 'uebersicht': 'search', 'uhr': 'history', 'arbeitsflaechen': 'monitor', 'papirus': 'star',
     'symbole': 'feather', 'ordnen': 'apps', 'pfeiltasten': 'keyboard', 'startbildschirm': 'lock', 'perfection': 'brush', 'quick': 'system', 'tiling': 'monitor',
     'flathub': 'download', 'autostart': 'power', 'webapps': 'apps', 'updates': 'download', 'energie': 'power', 'akku': 'battery',
     'akkuprozent': 'battery', 'skalierung': 'monitor', 'barrierefreiheit': 'a11y', 'symbolschrift': 'feather', 'designopt': 'brush', 'appuebersicht': 'apps', 'schnellmenue': 'system', 'zuklappen': 'devices', 'wecken': 'plug', 'tastatur': 'keyboard', 'secureboot': 'shield',
@@ -931,6 +931,7 @@ APP_TIPS = {
     'dockzahlen': 'Keine Zahlen auf den Dock-Symbolen', 'leiste': 'Leiste oben erscheint erst am oberen Rand',
     'ordnen': 'Apps sinnvoll auf Seiten verteilen', 'pfeiltasten': 'In der Übersicht mit ← und → den Workspace wechseln',
     'uebersicht': 'Weicher, dunkler Hintergrund in der App-Übersicht', 'uhr': 'Uhr oben mit Wochentag und Sekunden',
+    'arbeitsflaechen': 'Zweiter Bildschirm bleibt beim Wechsel stehen',
     'papirus': 'Einheitliche App-Symbole', 'symbole': 'Neue Symbole für viele Apps',
     'inter': 'Schrift der Oberfläche', 'perfection': 'Unnötige Teile der Oberfläche ausblenden (Just Perfection)',
     'quick': 'Schnellmenü oben rechts aufräumen', 'tiling': 'Fenster nebeneinander anordnen (Tiling Shell)',
@@ -2139,7 +2140,7 @@ SEARCH_WORDS = {
     'barrierefreiheit': 'männchen vorlesen bildschirmtastatur große schrift kontrast lupe',
     'dock': 'taskleiste leiste apps unten favoriten', 'dockgroesse': 'größe symbole dock', 'dockhide': 'ausblenden dock',
     'dockmulti': 'monitor bildschirme dock', 'dockfarbe': 'farbe dock transparent', 'dockzahlen': 'zahlen badges benachrichtigungen',
-    'leiste': 'obere leiste panel oben ausblenden', 'uhr': 'zeit datum wochentag sekunden', 'inter': 'schrift schriftart font',
+    'leiste': 'obere leiste panel oben ausblenden', 'uhr': 'zeit datum wochentag sekunden', 'arbeitsflaechen': 'workspace arbeitsfläche monitor bildschirm zweiter hauptbildschirm', 'inter': 'schrift schriftart font',
     'papirus': 'icons symbole', 'symbole': 'icons app-symbole papierkorb downloads', 'ordnen': 'app-übersicht ordner sortieren',
     'pfeiltasten': 'tastatur pfeiltasten übersicht arbeitsfläche workspace wechseln', 'uebersicht': 'unscharf blur übersicht weicher hintergrund',
     'energie': 'akku strom bereitschaft ruhezustand bildschirm aus', 'akku': 'batterie laden 80 prozent schonen',

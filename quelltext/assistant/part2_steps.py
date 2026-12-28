@@ -1829,6 +1829,31 @@ def job_clock():
     return [Job('user', 'Uhr wird eingestellt', w)]
 
 
+# Arbeitsflächen nur auf dem Hauptbildschirm (Lia 28.12.): der zweite Monitor bleibt beim Wechsel stehen.
+def chk_arbeitsflaechen():
+    return 'ok' if gget('org.gnome.mutter', 'workspaces-only-on-primary') == 'true' else 'offen'
+
+
+def job_arbeitsflaechen():
+    def w():
+        old = gget('org.gnome.mutter', 'workspaces-only-on-primary')
+        if old in ('true', 'false') and 'arbeitsflaechen_vorher' not in STATE:
+            STATE['arbeitsflaechen_vorher'] = old
+            save_state(STATE)
+        gset('org.gnome.mutter', 'workspaces-only-on-primary', 'true')
+        return True, ''
+    return [Job('user', 'Arbeitsflächen werden eingestellt', w)]
+
+
+def arbeitsflaechen_undo():
+    def w():
+        old = STATE.pop('arbeitsflaechen_vorher', 'false')
+        gset('org.gnome.mutter', 'workspaces-only-on-primary', 'false' if old == 'true' else old)
+        save_state(STATE)
+        return True, ''
+    return [Job('user', 'Arbeitsflächen werden zurückgestellt', w)]
+
+
 def clock_undo():
     def w():
         gset('org.gnome.desktop.interface', 'clock-show-weekday', 'false')
@@ -3129,6 +3154,10 @@ def build_steps():
     st = Step('uhr', 'Design', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock)
     st.undo = clock_undo
     add(st)
+    st = Step('arbeitsflaechen', 'Design', 'Workspace nur am Hauptbildschirm', 'A',
+              'Beim Wechsel des Workspace bleibt der zweite Bildschirm stehen.', chk_arbeitsflaechen, job_arbeitsflaechen)
+    st.undo = arbeitsflaechen_undo
+    add(st)
     st = manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar)
     st.cat = 'Anmeldung'
     add(st)
@@ -3235,6 +3264,6 @@ TEST_STATUS = {
     'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
-    'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
+    'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'arbeitsflaechen': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen', 'schnellmenue': 'ok', 'skalierung': 'ok',
     'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'startbildschirm': 'offen', 'ordnen': 'offen', 'pfeiltasten': 'offen', 'printer': 'offen', 'tiling': 'offen'}
