@@ -224,10 +224,73 @@ def webapps_missing():
     return [w for w in WEBAPPS if not os.path.exists(webapp_file(w[0])) and not names & set(w[3])]
 
 
+HICOLOR_APPS = os.path.join(HOME, '.local', 'share', 'icons', 'hicolor')
+
+
+def webapp_icon_name(wid):
+    # eigener Symbolname je Web-App: ein Symbolthema (z. B. Lia-Symbole) kann ihn ersetzen
+    return f'feder-web-{wid}'
+
+
+def webapp_icon_install(wid, name, url):
+    """Ersatzbild unter dem Symbolnamen in hicolor ablegen (greift, wenn das Thema keins hat)."""
+    svg_dir = os.path.join(HICOLOR_APPS, 'scalable', 'apps')
+    png_dir = os.path.join(HICOLOR_APPS, '256x256', 'apps')
+    svg = os.path.join(svg_dir, webapp_icon_name(wid) + '.svg')
+    png = os.path.join(png_dir, webapp_icon_name(wid) + '.png')
+    if os.path.exists(svg) or os.path.exists(png):
+        return
+    data = None
+    try:  # Bild aus den mitgelieferten Symbolen
+        with tarfile.open(SYMBOLE_PAKET) as t:
+            data = t.extractfile(f'symbole/{name}.svg').read()
+    except (OSError, KeyError, AttributeError, tarfile.TarError):
+        pass
+    if data is None:  # früher angelegtes Bild weiterverwenden
+        for ext in ('svg', 'png'):
+            old = os.path.join(WEBAPP_DIR, f'{wid}.{ext}')
+            if os.path.exists(old) and os.path.getsize(old) > 0:
+                data = open(old, 'rb').read()
+                if ext == 'png':
+                    os.makedirs(png_dir, exist_ok=True)
+                    open(png, 'wb').write(data)
+                    return
+                break
+    if data is not None:
+        os.makedirs(svg_dir, exist_ok=True)
+        open(svg, 'wb').write(data)
+        return
+    os.makedirs(png_dir, exist_ok=True)  # sonst Symbol der Seite laden
+    host = urllib.parse.urlparse(url).netloc
+    run(['curl', '-fsSL', '--max-time', '20', '-o', png, f'https://www.google.com/s2/favicons?domain={host}&sz=256'], 30)
+    if os.path.exists(png) and os.path.getsize(png) == 0:
+        os.remove(png)
+
+
+def webapps_wrong_icon():
+    """Starter, deren Icon= ein fester Pfad oder „web-browser“ ist."""
+    bad = []
+    for w in WEBAPPS:
+        f = webapp_file(w[0])
+        if os.path.exists(f):
+            m = re.search(r'^Icon=(.*)$', read(f), re.M)
+            if m and (m.group(1).startswith('/') or m.group(1).strip() == 'web-browser'):
+                bad.append(w)
+    return bad
+
+
+def webapps_fix_icons():
+    for wid, name, url, _ in webapps_wrong_icon():
+        webapp_icon_install(wid, name, url)
+        f = webapp_file(wid)
+        txt = re.sub(r'^Icon=.*$', 'Icon=' + webapp_icon_name(wid), read(f), flags=re.M)
+        open(f, 'w', encoding='utf-8').write(txt)
+
+
 def chk_webapps():
     if not brave_cmd():
         return 'ok' if not webapps_missing() else 'wartet'
-    if webapps_wrong_name() or webapps_wrong_class():
+    if webapps_wrong_name() or webapps_wrong_class() or webapps_wrong_icon():
         return 'update'
     return 'ok' if not webapps_missing() else 'offen'
 
@@ -306,28 +369,18 @@ def webapps_job():
                     j.payload()
             webapps_rename()
         webapps_fix_class()
+        webapps_fix_icons()
         made = []
         for wid, name, url, _ in webapps_missing():
             if CANCEL[0]:
                 return False, 'Abgebrochen'
-            # Symbol aus Lias Symbolen (liegen dem Assistant bei); sonst Symbol der Seite laden
-            icon = os.path.join(WEBAPP_DIR, wid + '.svg')
-            try:
-                with tarfile.open(SYMBOLE_PAKET) as t:
-                    data = t.extractfile(f'symbole/{name}.svg').read()
-                open(icon, 'wb').write(data)
-            except (OSError, KeyError, AttributeError, tarfile.TarError):
-                icon = os.path.join(WEBAPP_DIR, wid + '.png')
-                if not os.path.exists(icon):
-                    host = urllib.parse.urlparse(url).netloc
-                    run(['curl', '-fsSL', '--max-time', '20', '-o', icon,
-                         f'https://www.google.com/s2/favicons?domain={host}&sz=256'], 30)
+            webapp_icon_install(wid, name, url)
             import shlex
             exec_ = ' '.join(shlex.quote(x) for x in brave) + ' --app=' + shlex.quote(url)
             with open(webapp_file(wid), 'w', encoding='utf-8') as f:
                 f.write('[Desktop Entry]\nType=Application\n'
                         f'Name={name}\nComment=Web-App in Brave\nExec={exec_}\n'
-                        f'Icon={icon if os.path.exists(icon) and os.path.getsize(icon) > 0 else "web-browser"}\n'
+                        f'Icon={webapp_icon_name(wid)}\n'
                         f'StartupWMClass={webapp_class(url)}\nCategories=Network;AudioVideo;\nTerminal=false\n')
             if LINE_SINK[0]:
                 LINE_SINK[0](f'{name} angelegt')
