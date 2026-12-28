@@ -372,6 +372,14 @@ def home_settings(self):
     se.set_text(getattr(self, '_query', os.environ.get('FA_SUCHE', '') if TEST else ''))
     se.set_key_capture_widget(self)  # direkt lostippen
     self._search_entry = se
+
+    def _unfocus():  # GTK gibt dem Suchfeld sonst beim Öffnen den Fokus, dann blinkt der Strich dauernd
+        f = self.get_focus()
+        if f is not None and not se.get_text() and (f is se or f.is_ancestor(se)):
+            self.set_focus(None)
+        return False
+    GLib.timeout_add(60, _unfocus)
+    GLib.timeout_add(400, _unfocus)
     lst.append(se)
     for c in CATS:
         if not self.visible(c):
