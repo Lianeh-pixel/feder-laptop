@@ -422,6 +422,11 @@ WantedBy=default.target
         elif what == 'steps-refresh':  # Prüfung endet, während „Alle Schritte“ offen ist
             self.show_steps('System')
             GLib.timeout_add(800, lambda: (self.refresh(), False)[1])
+        elif what == 'auth-bio':
+            self.auth_begin(object())
+        elif what == 'auth-pw':
+            self.auth_begin(object())
+            self._auth_pw_now()
         elif what == 'auth-card':
             import socket
             def ask():

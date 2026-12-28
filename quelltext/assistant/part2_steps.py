@@ -287,10 +287,54 @@ def webapps_fix_icons():
         open(f, 'w', encoding='utf-8').write(txt)
 
 
+BRAVE_OWN = ('com.brave.Browser.flextop.brave-', 'brave-')
+# eigene Bilder für Web-Apps, die direkt in Brave installiert wurden (nach angezeigtem Namen)
+BRAVE_OWN_ICONS = {'Pen&Paper': 'Pen-Paper.svg'}
+
+
+def brave_own_apps():
+    """Direkt in Brave installierte Web-Apps, deren Starter fest auf ein Bild zeigt (Symbolthemen greifen dann nicht)."""
+    out = []
+    for f in glob.glob(os.path.join(APPS_DIR, '*.desktop')):
+        base = os.path.basename(f)
+        if not base.startswith(BRAVE_OWN) or 'feder-web-' in base:
+            continue
+        txt = read(f)
+        m = re.search(r'^Icon=(/.*)$', txt, re.M)
+        if m and '--app-id=' in txt:
+            out.append((f, m.group(1).strip()))
+    return out
+
+
+def brave_own_fix():
+    for f, img in brave_own_apps():
+        name = os.path.basename(f)[:-8]
+        txt = read(f)
+        title = (re.search(r'^Name=(.*)$', txt, re.M) or [None, ''])[1].strip()
+        src, ext = img, os.path.splitext(img)[1].lower() or '.png'
+        if title in BRAVE_OWN_ICONS:
+            try:
+                with tarfile.open(SYMBOLE_PAKET) as t:
+                    data = t.extractfile('symbole/' + BRAVE_OWN_ICONS[title]).read()
+                d = os.path.join(HICOLOR_APPS, 'scalable', 'apps')
+                os.makedirs(d, exist_ok=True)
+                open(os.path.join(d, name + '.svg'), 'wb').write(data)
+                src = None
+            except (OSError, KeyError, AttributeError, tarfile.TarError):
+                pass
+        if src:
+            if not os.path.exists(src):
+                continue
+            d = os.path.join(HICOLOR_APPS, 'scalable' if ext == '.svg' else '256x256', 'apps')
+            os.makedirs(d, exist_ok=True)
+            shutil.copyfile(src, os.path.join(d, name + ('.svg' if ext == '.svg' else '.png')))
+        open(f, 'w', encoding='utf-8').write(re.sub(r'^Icon=.*$', 'Icon=' + name, txt, flags=re.M))
+
+
 def chk_webapps():
     if not brave_cmd():
         return 'ok' if not webapps_missing() else 'wartet'
-    if webapps_wrong_name() or webapps_wrong_class() or webapps_wrong_icon():
+    if webapps_wrong_name() or webapps_wrong_class() or webapps_wrong_icon() or brave_own_apps():
         return 'update'
     return 'ok' if not webapps_missing() else 'offen'
 
@@ -370,6 +414,7 @@ def webapps_job():
             webapps_rename()
         webapps_fix_class()
         webapps_fix_icons()
+        brave_own_fix()
         made = []
         for wid, name, url, _ in webapps_missing():
             if CANCEL[0]:
@@ -1406,7 +1451,7 @@ def build_steps():
         add(Step('akku', 'System', 'Akku schonen', 'A',
                  'Lädt den Akku nicht ganz voll, damit er länger hält. Nur, wenn dein Laptop das anbietet.', chk_akku, job_akku, sub='Laptop'))
     # Anmeldung
-    add(Step('finger', 'Anmeldung', 'Fingerabdruck', 'S', 'Nimmt deinen Fingerabdruck auf, nur wenn ein Leser da ist.', chk_finger, assist='finger'))
+    add(Step('finger', 'Anmeldung', 'Fingerabdruck', 'S', 'Nimmt deinen Fingerabdruck auf, nur wenn ein Leser da ist. Gilt am Sperrbildschirm und bei Bestätigungen, nach Neustart oder Abmelden nicht.', chk_finger, assist='finger'))
     add(Step('gesicht', 'Anmeldung', 'Gesicht', 'S',
              'Öffnet die Einrichtung in Feder FaceID und installiert die App vorher, falls sie fehlt.', chk_face, assist='gesicht'))
     # Anwendungen

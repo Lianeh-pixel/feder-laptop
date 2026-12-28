@@ -18,9 +18,10 @@ GLYPHS.update({
     'feather': '<path d="M20 4C12 4 6 9 6 17v3"/><path d="M6 17c6 0 11-3 12-9"/><path d="M10 13h5"/>',
 })
 AUTH_CSS = '''
-.authdim { background-color: rgba(31, 43, 45, 0.32); border-radius: 22px; }
-.authcard { background-color: #F7F9F8; border-radius: 28px; padding: 36px 40px 34px 40px;
-  box-shadow: 0 18px 50px rgba(31, 43, 45, 0.28); }
+.authshade { background-color: rgba(31, 43, 45, 0.28); border-radius: 22px; }
+.authcard { background-color: #F7F9F8; border-radius: 28px; padding: 34px 40px 32px 40px;
+  box-shadow: 0 18px 50px rgba(31, 43, 45, 0.22); }
+.authtitle { font-size: 22px; font-weight: 650; letter-spacing: -0.3px; }
 '''
 
 CAT_ICON = {'System': ('system', PETROL), 'Anmeldung': ('finger', GREEN), 'Anwendungen': ('apps', OCHER),
@@ -139,6 +140,9 @@ class Window(Adw.ApplicationWindow):
         self.build_home()
         self.refresh()
         self.start_askpass_server()
+        AUTH_UI['begin'] = lambda sess: GLib.idle_add(self.auth_begin, sess)
+        AUTH_UI['end'] = lambda sess: GLib.idle_add(self.auth_end, sess)
+        AUTH_UI['line'] = lambda line: GLib.idle_add(self.auth_line, line)
 
     # ---------- Bestätigung im eigenen Fenster (sudo → askpass → hier)
     def start_askpass_server(self):
@@ -167,59 +171,185 @@ class Window(Adw.ApplicationWindow):
                 GLib.idle_add(self.ask_inline, prompt, conn)
         threading.Thread(target=loop, daemon=True).start()
 
-    def ask_inline(self, prompt, conn):
-        """Passwortkarte über dem ganzen Fenster, gleich wie in Control 1.6.0."""
-        retry = time.time() - getattr(self, '_last_ask', 0) < 10
-        dim = Gtk.Box(hexpand=True, vexpand=True)
-        dim.add_css_class('authdim')
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, spacing=0)
+    def _auth_card(self):
+        """Bestätigungs-Karte über dem ganzen Fenster (wie Control 1.7.3). Modus „bio“: Gesicht oder Finger; Modus „pw“: Passwortfeld."""
+        if getattr(self, '_auth', None):
+            return self._auth
+        a = {}
+        shade = Gtk.Box(hexpand=True, vexpand=True)
+        shade.add_css_class('authshade')
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True)
         card.add_css_class('authcard')
-        card.set_size_request(500, -1)
-        ring = Ring(84)
-        ring.add('k', icon('key', TEXT, 30, 1.6))
-        ring.set('ok', 'k')
+        card.set_size_request(460, -1)
+        ring = Ring(112)
         ring.set_halign(Gtk.Align.CENTER)
+        bio = Gtk.Box(spacing=14, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        bio.append(icon('camera', TEXT, 34))
+        bio.append(icon('finger', TEXT, 34))
+        ring.add('bio', bio)
+        ring.add('key', icon('key', TEXT, 38))
         card.append(ring)
-        t = label('Bitte bestätigen', 'h1', center=True)
-        t.set_margin_top(22)
-        card.append(t)
-        sub = label('Das hat nicht gepasst. Bitte nochmal.' if retry else
-                    'Gesicht oder Finger hat nicht geklappt. Gib dein Passwort ein.', 'sub', center=True, wrap=True)
-        sub.set_margin_top(6)
-        card.append(sub)
-        entry = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text='Passwort')
-        entry.add_css_class('line')
-        entry.set_margin_top(30)
-        card.append(entry)
-        row_ = Gtk.Box(spacing=14, halign=Gtk.Align.CENTER, margin_top=30)
-        done = {'x': False}
+        a['title'] = label('', 'authtitle', center=True)
+        a['title'].set_margin_top(20)
+        card.append(a['title'])
+        a['desc'] = label('', 'sub', center=True, wrap=True)
+        a['desc'].set_margin_top(8)
+        card.append(a['desc'])
+        a['status'] = label('', 'row-detail', center=True, wrap=True)
+        a['status'].set_margin_top(10)
+        card.append(a['status'])
+        a['entry'] = Gtk.PasswordEntry(show_peek_icon=True, placeholder_text='Passwort', margin_top=22)
+        a['entry'].add_css_class('line')
+        card.append(a['entry'])
+        btns = Gtk.Box(spacing=14, halign=Gtk.Align.CENTER, margin_top=28)
+        a['cancel'] = button('Abbrechen', 'second', lambda: self._auth_answer(False), 200)
+        a['ok'] = button('Bestätigen', 'main', lambda: self._auth_answer(True), 200)
+        a['pwbtn'] = button('Passwort', 'main', self._auth_pw_now, 200)
+        btns.append(a['cancel'])
+        btns.append(a['pwbtn'])
+        btns.append(a['ok'])
+        card.append(btns)
+        a['entry'].connect('activate', lambda *_: self._auth_answer(True))
+        keys = Gtk.EventControllerKey()
+        keys.connect('key-pressed', lambda _c, kv, *_: (self._auth_answer(False), True)[1] if kv == Gdk.KEY_Escape else False)
+        card.add_controller(keys)
+        shade.append(card)
+        a.update(shade=shade, ring=ring, conn=None, session=None)
+        self.overlay.add_overlay(shade)
+        self.overlay.remove_overlay(self.winbtns)  # Fensterknöpfe bleiben oben und bedienbar
+        self.overlay.add_overlay(self.winbtns)
+        self._auth = a
+        return a
 
-        def answer(ok):
-            if done['x']:
+    def _auth_bio(self, status=''):
+        a = self._auth_card()
+        a['ring'].set('ok', 'bio')
+        a['title'].set_label('Bitte bestätigen')
+        a['desc'].set_label('Schau in die Kamera oder leg deinen Finger auf den Sensor.')
+        a['desc'].set_visible(True)
+        a['status'].set_label(status)
+        a['status'].set_visible(bool(status))
+        a['entry'].set_visible(False)
+        a['ok'].set_visible(False)
+        a['pwbtn'].set_visible(not status)
+        self.present()
+
+    def _auth_pw_now(self):
+        """Gleich mit Passwort: Feld sofort zeigen; das Passwort geht an sudo, sobald es danach fragt (nur im Speicher)."""
+        a = getattr(self, '_auth', None)
+        if not a:
+            return
+        a['ring'].set('ok', 'key')
+        a['title'].set_label('Passwort eingeben')
+        a['desc'].set_visible(False)
+        a['status'].set_visible(False)
+        a['pwbtn'].set_visible(False)
+        a['entry'].set_visible(True)
+        a['ok'].set_visible(True)
+        a['early'] = True
+        a['entry'].grab_focus()
+
+    def auth_begin(self, session):
+        a = self._auth_card()
+        a['session'] = session
+        self._auth_bio()
+
+    def auth_end(self, session):
+        a = getattr(self, '_auth', None)
+        if a and a.get('session') is session and not a.get('conn'):
+            self._auth_close()
+
+    def auth_line(self, line):
+        a = getattr(self, '_auth', None)
+        if not a or a.get('conn'):
+            return
+        low = line.lower()
+        if 'identified face' in low or ('fingerprint' in low and 'match' in low):
+            a['status'].set_label('Erkannt, es geht los …')
+            a['status'].set_visible(True)
+        elif 'finger' in low or 'swipe' in low:
+            a['status'].set_label('Leg jetzt deinen Finger auf den Sensor.')
+            a['status'].set_visible(True)
+        elif 'face' in low or 'howdy' in low or 'dark' in low:
+            a['status'].set_label('Gesicht nicht erkannt. Leg den Finger auf oder warte aufs Passwortfeld.')
+            a['status'].set_visible(True)
+
+    def _auth_close(self):
+        a = getattr(self, '_auth', None)
+        if a:
+            a['entry'].set_text('')
+            a['pending'] = None
+            self.overlay.remove_overlay(a['shade'])
+            self._auth = None
+
+    def _auth_answer(self, ok):
+        a = getattr(self, '_auth', None)
+        if not a:
+            return
+        conn = a.get('conn')
+        if not conn and a.get('early'):
+            if ok:
+                a['pending'] = a['entry'].get_text()
+                a['early'] = False
+                a['entry'].set_text('')
+                self._auth_bio('Wird geprüft …')
                 return
-            done['x'] = True
+            if a.get('session'):
+                a['session'].cancel()
+            self._auth_close()
+            return
+        if conn:
             try:
-                conn.sendall((('=' + entry.get_text()) if ok else '-').encode() + b'\n')
+                conn.sendall((('=' + a['entry'].get_text()) if ok else '-').encode() + b'\n')
             except OSError:
                 pass
             conn.close()
-            entry.set_text('')
-            self._last_ask = time.time() if ok else 0
-            self.overlay.remove_overlay(dim)
-        row_.append(button('Abbrechen', 'second', lambda: answer(False), 200))
-        row_.append(button('Bestätigen', 'main', lambda: answer(True), 200))
-        card.append(row_)
-        entry.connect('activate', lambda *_: answer(True))
-        keys = Gtk.EventControllerKey()
-        keys.connect('key-pressed', lambda c, kv, kc, st: (answer(False), True)[1] if kv == Gdk.KEY_Escape else False)
-        dim.add_controller(keys)
-        dim.append(card)
-        card.set_hexpand(True)
-        self.overlay.add_overlay(dim)
-        self.overlay.remove_overlay(self.winbtns)  # Fensterknöpfe wieder nach oben, Minimieren geht auch jetzt
-        self.overlay.add_overlay(self.winbtns)
-        self.present()  # minimiert? Für die Bestätigung wieder nach vorn holen
-        entry.grab_focus()
+            a['conn'] = None
+            a['entry'].set_text('')
+            self._auth_at = time.monotonic() if ok else -99
+            if a.get('session') and ok:
+                self._auth_bio('Wird geprüft …')  # Karte bleibt, bis die Freigabe da ist
+                return
+            if a.get('session') and not ok:
+                a['session'].cancel()
+            self._auth_close()
+        elif not ok:
+            if a.get('session'):
+                a['session'].cancel()
+            self._auth_close()
+
+    def ask_inline(self, prompt, conn):
+        a = getattr(self, '_auth', None)
+        if a and a.get('conn'):  # schon eine Passwort-Abfrage offen: eigenes kleines Fenster
+            try:
+                conn.sendall(b'\x00FENSTER\n')
+            finally:
+                conn.close()
+            return False
+        a = self._auth_card()
+        if a.get('pending') is not None and not a.get('used_pending'):
+            # schon vorab eingegeben: sofort weitergeben, nur einmal
+            pw, a['pending'], a['used_pending'] = a['pending'], None, True
+            try:
+                conn.sendall(('=' + pw).encode() + b'\n')
+            except OSError:
+                pass
+            conn.close()
+            self._auth_at = time.monotonic()
+            return False
+        a['conn'] = conn
+        retry = time.monotonic() - getattr(self, '_auth_at', -99) < 10
+        a['ring'].set('ok', 'key')
+        a['title'].set_label('Passwort eingeben')
+        a['desc'].set_label('Das hat nicht gepasst. Bitte nochmal.' if retry else '')
+        a['desc'].set_visible(retry)
+        a['status'].set_label('')
+        a['status'].set_visible(False)
+        a['pwbtn'].set_visible(False)
+        a['entry'].set_visible(True)
+        a['ok'].set_visible(True)
+        self.present()
+        a['entry'].grab_focus()
         return False
 
     # ---------- Hilfen
@@ -633,6 +763,16 @@ class Window(Adw.ApplicationWindow):
 
         def work():
             LINE_SINK[0] = lambda line: GLib.idle_add(on_line, line)
+            own_session = False
+            needs_root = any(j.kind in ('root', 'term') for _s, j in jobs)
+            if needs_root and not RootSession.active() and os.path.exists(ROOTD):
+                # eine Bestätigung für den ganzen Lauf; die Karte erscheint sofort
+                own_session = RootSession.open()
+                if not own_session and any(j.kind == 'root' for _s, j in jobs):
+                    for s, j in jobs:
+                        if j.kind == 'root' and s.id not in result['failed']:
+                            result['failed'].append(s.id)
+                            result['msgs'][s.id] = 'Bestätigung abgebrochen oder abgelehnt'
             try:
                 for i, (s, j) in enumerate(jobs):
                     if self.cancel:
@@ -644,7 +784,7 @@ class Window(Adw.ApplicationWindow):
                         args = j.payload() if callable(j.payload) else j.payload
                         if args is None:
                             continue
-                        GLib.idle_add(ui, i, j, s, 'Bitte bestätigen: in die Kamera schauen oder Finger auflegen')
+                        GLib.idle_add(ui, i, j, s, 'Läuft' if RootSession.active() else 'Bitte bestätigen')
                         code = None
                         if RootSession.active():
                             GLib.idle_add(ui, i, j, s, 'Läuft')
@@ -688,6 +828,8 @@ class Window(Adw.ApplicationWindow):
                         result['msgs'][s.id] = short(msg) or 'Unbekannter Fehler'
             finally:
                 LINE_SINK[0] = None
+                if own_session:
+                    RootSession.close()
             if result['term'] and not self.cancel:
                 lines = ['echo "Assistant installiert jetzt deine eigenen Apps. Bei Bedarf fragt das Terminal nach deinem Passwort."']
                 for s, cmd in result['term']:
@@ -713,6 +855,22 @@ class Window(Adw.ApplicationWindow):
     def show_result(self, steps, failed, term, back, msgs=None, cancelled=False):
         msgs = msgs or {}
         flow = getattr(self, 'flow', None) is not None
+        relogin = [x for x in steps if x.id in RELOGIN_STEPS]
+        if not flow and back == 'home' and not failed and not cancelled and not term and relogin:
+            # Symbole und Namen erscheinen erst nach echtem Ab- und Anmelden (Sperren reicht nicht)
+            save_profile()
+            p = Page(self)
+            ring = Ring(220)
+            ring.set_margin_top(56)
+            ring.add('ok', icon('check', TEXT, 52, 1.4))
+            ring.set('ok', 'ok')
+            p.body.append(ring)
+            p.heading('Erledigt', 'Neue Symbole und Namen erscheinen erst nach dem Ab- und Anmelden.', top=26)
+            p.buttons(button('Später', 'second', lambda: self.go(back), 236),
+                      button('Ab- und anmelden', 'main', lambda: start(['gnome-session-quit', '--logout', '--no-prompt']), 236))
+            self.put('result', p)
+            self.update_home()
+            return
         if not flow and back == 'home' and not failed and not cancelled and not term:
             # Änderung in den Einstellungen geklappt: ohne Erledigt-Seite zurück
             save_profile()
@@ -853,7 +1011,7 @@ class Window(Adw.ApplicationWindow):
 
     def a_finger(self):
         p = self.assist_page('finger', GREEN, 'Fingerabdruck', 'Leg deinen Finger in den Einstellungen auf',
-                             'Unter Benutzer bei „Fingerabdruck-Anmeldung“.')
+                             'Unter Benutzer bei „Fingerabdruck-Anmeldung“. Er gilt am Sperrbildschirm und bei Bestätigungen, nach Neustart oder Abmelden fragt GNOME das Passwort.')
 
         def opened():
             self.recheck = True

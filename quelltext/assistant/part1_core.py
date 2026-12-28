@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.1.8'
+VERSION = '1.1.9'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -150,6 +150,11 @@ def rootd_stream(argv, on_line):
     return res.get('code')
 
 
+RELOGIN_STEPS = ('symbole', 'webapps', 'ordnen', 'papirus')  # wirken erst nach Ab- und Anmelden
+AUTH_UI = {'begin': None, 'end': None, 'line': None}  # das Fenster hängt sich hier ein (Bestätigungs-Karte wie Control 1.7.3)
+AUTH_NOISE = ('lecture', 'great power', 'think before', 'privacy of others', 'password you type', 'administrator')
+
+
 class RootSession:
     """Startet die Root-Sitzung per sudo -A (Gesicht, Finger oder Passwort über die Karte im Fenster).
     Sie endet, sobald Assistant die Leitung schließt (close() oder App beendet), spätestens nach 3 Stunden."""
@@ -160,11 +165,29 @@ class RootSession:
         return cls.proc is not None and cls.proc.poll() is None and os.path.exists(ROOT_SOCK)
 
     @classmethod
+    def cancel(cls):
+        if cls.proc:
+            try:
+                cls.proc.terminate()
+            except OSError:
+                pass
+
+    @classmethod
     def open(cls):
         if cls.active():
             return True
         if not os.path.exists(ROOTD) or not has('sudo'):
             return False
+        if AUTH_UI['begin']:
+            AUTH_UI['begin'](cls)
+        try:
+            return cls._open()
+        finally:
+            if AUTH_UI['end']:
+                AUTH_UI['end'](cls)
+
+    @classmethod
+    def _open(cls):
         try:
             cls.proc = subprocess.Popen([SUDO, '-A', '-p', 'Passwort', ROOTD, str(os.getuid()), str(os.getpid())], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=askpass_env(),
@@ -172,8 +195,11 @@ class RootSession:
         except OSError:
             return False
         for line in cls.proc.stdout:
-            if line.strip() == 'READY':
+            line = line.strip()
+            if line == 'READY':
                 return True
+            if line and AUTH_UI['line'] and not any(n in line.lower() for n in AUTH_NOISE):
+                AUTH_UI['line'](line)
         cls.proc.wait()
         cls.proc = None
         return False
