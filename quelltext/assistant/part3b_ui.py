@@ -81,6 +81,40 @@ CURSOR_SVG = {
 }
 
 
+def cursor_pixbuf(name, px):
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{60 * px}" height="{30 * px}" viewBox="-3 -2 58 30">'
+           '<defs><filter id="s" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="1.2" stdDeviation="1.1" '
+           'flood-color="#000" flood-opacity=".5"/></filter></defs>'
+           f'<g fill="#fff" filter="url(#s)">{CURSOR_SVG.get(name, CURSOR_SVG["Zeiger"])}</g></svg>')
+    loader = GdkPixbuf.PixbufLoader.new_with_type('svg')
+    loader.write(svg.encode())
+    loader.close()
+    return loader.get_pixbuf()
+
+
+class CursorSize(Gtk.DrawingArea):
+    """Vorschau des gewählten Zeigers in echter Größe (Höhe der Zeichnung = Zeigergröße in Pixeln)."""
+    def __init__(self, h=110):
+        super().__init__(content_width=2 * h, content_height=h, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        self.name, self.size, self.pb = 'Zeiger', 48, None
+        self.set_draw_func(self.draw)
+
+    def show(self, name, size):
+        self.name, self.size = name, size
+        self.pb = cursor_pixbuf(name, 4 * SCALE)
+        self.queue_draw()
+
+    def draw(self, _a, cr, w, h):
+        if not self.pb:
+            return
+        th = self.size * 30 / 26  # Zeichnung 30 Einheiten hoch, der Zeiger selbst etwa 26
+        tw = th * 2
+        cr.translate((w - tw) / 2, (h - th) / 2)
+        cr.scale(tw / self.pb.get_width(), th / self.pb.get_height())
+        Gdk.cairo_set_source_pixbuf(cr, self.pb, 0, 0)
+        cr.paint()
+
+
 def cursor_preview(name):
     px = 2 * SCALE
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{60 * px}" height="{30 * px}" viewBox="-3 -2 58 30">'

@@ -264,10 +264,10 @@ WantedBy=default.target
         if TEST:
             active = 'Tropfen'
         p = Page(self, back='steps')
-        h = label('Mauszeiger aussuchen', 'h1', center=True)
-        h.set_margin_top(66)
+        h = label('Mauszeiger', 'h1', center=True)
+        h.set_margin_top(50)
         p.body.append(h)
-        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER, margin_top=30)
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER, margin_top=22)
         col.set_size_request(872, -1)
         col.append(label('DEINE MAUSZEIGER', 'shd'))
         row = Gtk.Box(spacing=18, margin_top=8, homogeneous=True, halign=Gtk.Align.CENTER)
@@ -278,6 +278,8 @@ WantedBy=default.target
             sel['t'] = theme
             for t, c in cards.items():
                 (c.add_css_class if t == theme else c.remove_css_class)('sel')
+            if 'size' in sel:
+                big.show(next((n for n, t in CURSORS if t == theme), 'Zeiger'), sel['size'])
         for name, theme in CURSORS:
             b = Gtk.Button()
             b.add_css_class('card')
@@ -301,7 +303,8 @@ WantedBy=default.target
         gl = label('GRÖSSE', 'shd')
         gl.set_margin_top(30)
         col.append(gl)
-        srow0 = Gtk.Box(spacing=12, margin_top=8, homogeneous=True)
+        srow0 = Gtk.Box(spacing=10, margin_top=8, homogeneous=True)
+        big = CursorSize(110)
         cur = cursor_size_now() if (cursor_size_user_set() and not TEST) else DEFAULT_CURSOR_SIZE
         sel['size'] = min((v for _n, v in CURSOR_SIZES), key=lambda v: abs(v - cur))
         size_btns = {}
@@ -310,6 +313,7 @@ WantedBy=default.target
             sel['size'] = v
             for k, b in size_btns.items():
                 (b.add_css_class if k == v else b.remove_css_class)('sel')
+            big.show(next((n for n, t in CURSORS if t == sel['t']), 'Zeiger'), v)
         for n, v in CURSOR_SIZES:
             b = Gtk.Button(label=n)
             b.add_css_class('card')
@@ -319,8 +323,10 @@ WantedBy=default.target
             srow0.append(b)
         pick_size(sel['size'])
         col.append(srow0)
+        big.set_margin_top(6)
+        col.append(big)
         find = label('NEUE FINDEN', 'shd')
-        find.set_margin_top(34)
+        find.set_margin_top(10)
         col.append(find)
         srow = Gtk.Box(spacing=14, margin_top=8)
         search = Gtk.Entry(placeholder_text='Mauszeiger suchen', hexpand=True)

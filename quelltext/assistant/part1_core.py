@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.1.23'
+VERSION = '1.1.24'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -702,7 +702,7 @@ def cursor_installed(theme):
     return os.path.isdir(os.path.join(HOME, '.local/share/icons', theme, 'cursors'))
 
 
-CURSOR_SIZES = [('Klein', 24), ('Mittel', 36), ('Groß', 48), ('Sehr groß', 60)]
+CURSOR_SIZES = [('Klein', 24), ('Mittel', 36), ('Groß', 48), ('Sehr groß', 60), ('Riesig', 72), ('Maximal', 96)]  # alle vier Themen haben 72 und 96 scharf
 DEFAULT_CURSOR_SIZE = 48
 
 
