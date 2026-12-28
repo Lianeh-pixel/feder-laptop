@@ -912,7 +912,7 @@ def konfig_row(self, s):
         right.append(icon('out', PETROL, 16))
         fn = SETUP_WINDOWS[s.id]
         act = lambda fn=fn: (setattr(self, 'recheck', True), fn())
-    elif s.kind == 'A' and undo and s.status in ('ok', 'offen', 'opt'):
+    elif s.kind == 'A' and undo and s.status in ('ok', 'offen', 'opt') and not (s.id in CHANGEABLE and s.status == 'ok'):
         sw = Gtk.Switch(active=s.status == 'ok', valign=Gtk.Align.CENTER)
 
         def toggled(w, _p, s=s):
