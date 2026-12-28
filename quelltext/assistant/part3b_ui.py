@@ -852,7 +852,7 @@ class Window(Adw.ApplicationWindow):
                 if own_session:
                     RootSession.close()
             if result['term'] and not self.cancel:
-                lines = ['echo "Assistant installiert jetzt deine eigenen Apps. Bei Bedarf fragt das Terminal nach deinem Passwort."']
+                lines = ['echo "Assistant installiert jetzt Apps. Bei Bedarf fragt das Terminal nach deinem Passwort."']
                 for s, cmd in result['term']:
                     lines.append(f'echo; echo "== {s.name}"; {cmd} || echo "{s.name} hat nicht geklappt"')
                 lines.append('echo; read -p "Fertig. Mit Enter schließt du dieses Fenster. "')

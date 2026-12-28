@@ -338,7 +338,7 @@ def symbole_jobs(back=False):
             open(SYMBOLE_MARKE, 'w').write(SYMBOLE_FASSUNG)
         missing = [l for l in out.splitlines() if l.startswith('Nicht gefunden')]
         return True, missing[0] if missing else ''
-    return [Job('user', 'Alte Symbole kommen zurück' if back else 'Eigene Symbole werden eingesetzt', work)]
+    return [Job('user', 'Alte Symbole kommen zurück' if back else 'Symbole werden eingesetzt', work)]
 
 
 # --- Web-Apps über Brave (eigene Fenster mit eigenem Symbol)
@@ -1716,7 +1716,7 @@ def build_steps():
     add(Step('brave', A, 'Brave', 'L', 'Browser, auch für die Streaming-Apps.', chk_app('com.brave.Browser', ('brave-browser',)),
              lambda: [Job('root', 'Brave wird installiert', ['brave'])], open_cmd=['brave-browser']))
     add(Step('webapps', A, 'Web-Apps', 'A',
-             'YouTube, Crunchyroll, Netflix, Prime Video und Google Maps als eigene Apps mit Symbol, sie laufen in Brave.',
+             'YouTube, Crunchyroll, Netflix, Prime Video und Google Maps als Apps mit Symbol, sie laufen in Brave.',
              chk_webapps, webapps_job))
     add(Step('claude', A, 'Claude', 'L', 'Desktop-App von Claude, installiert mit dem Skript claude-desktop-rpm.',
              chk_app(None, ('claude-desktop',), ('claude-desktop', 'claude-desktop-rpm')), claude_job, open_cmd=['claude-desktop']))
@@ -1826,7 +1826,7 @@ def build_steps():
     st.cat = 'Anmeldung'
     add(st)
     st = Step('symbole', 'Aussehen', 'Feder-Symbole', 'A',
-              'Gibt typischen Apps wie Wetter, Kamera, Brave, Steam, Claude und den Web-Apps deine eigenen Symbole, dazu Papierkorb und Downloads. Mit „Zurück“ kommen die alten wieder.',
+              'Gibt typischen Apps wie Wetter, Kamera, Brave, Steam, Claude und den Web-Apps neue Symbole, dazu Papierkorb und Downloads. Mit „Zurück“ kommen die alten wieder.',
               chk_symbole, lambda: symbole_jobs())
     st.undo = lambda: symbole_jobs(True)
     add(st)
