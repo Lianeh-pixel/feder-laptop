@@ -1185,15 +1185,22 @@ def chk_cmd(*cmds):
     return lambda: 'ok' if any(has(c) or os.path.exists(os.path.join(HOME, '.local/bin', c)) for c in cmds) else 'offen'
 
 
+def uinput_ok():
+    # das prüft auch die Steam-Flatpak beim Start
+    return not os.path.exists('/dev/uinput') or os.access('/dev/uinput', os.R_OK | os.W_OK)
+
+
 def chk_steam():
     base = chk_app('com.valvesoftware.Steam', ('steam',))()
-    if base == 'ok' and not rpm_ok('steam-devices'):
+    if base == 'ok' and not (rpm_ok('steam-devices') and uinput_ok()):
         return 'update'  # Steam da, aber Controller-Regeln fehlen (Steam meldet das beim Start)
     return base
 
 
 def steam_jobs():
     jobs = [] if rpm_ok('steam-devices') else [Job('root', 'Regeln für Controller werden installiert', ['dnf-install', 'steam-devices'])]
+    if not uinput_ok():
+        jobs.append(Job('root', 'Controller werden freigegeben', ['uinput-freigabe']))
     if chk_app('com.valvesoftware.Steam', ('steam',))() != 'ok':
         jobs += flatpak_job('com.valvesoftware.Steam', 'Steam')
     return jobs

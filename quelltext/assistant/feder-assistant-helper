@@ -34,6 +34,13 @@ step() {
       bash /usr/libexec/feder-assistant-startbildschirm --ohne-initramfs ;;
     startbildschirm-weg)
       bash /usr/libexec/feder-assistant-startbildschirm --entfernen --ohne-initramfs ;;
+    uinput-freigabe)
+      # steam-devices setzt die Freigabe erst beim nächsten Systemstart; bis dahin direkt für den angemeldeten Benutzer
+      u="${SUDO_UID:-${PKEXEC_UID:-}}"
+      case "$u" in ''|*[!0-9]*) echo "Kein Benutzer"; return 2 ;; esac
+      [ -e /dev/uinput ] || modprobe uinput 2>/dev/null || true
+      command -v setfacl >/dev/null || dnf -y install acl
+      [ -e /dev/uinput ] && setfacl -m "u:$u:rw" /dev/uinput ;;
     lid-docked)
       mkdir -p /etc/systemd/logind.conf.d
       printf '[Login]\n# Feder Assistant: am Monitor bewirkt Zuklappen nichts\nHandleLidSwitchDocked=ignore\n' > /etc/systemd/logind.conf.d/50-feder-dock.conf
