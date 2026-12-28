@@ -499,7 +499,8 @@ def diashow_undo():
 BMS_UUID = 'blur-my-shell@aunetx'
 BMS = '/org/gnome/shell/extensions/blur-my-shell/'
 BMS_PIPE = 'pipeline_feder'
-BMS_KEYS = ('overview/blur', 'overview/pipeline', 'overview/pipeline-auto-mode', 'overview/style-components', 'pipelines')
+BMS_KEYS = ('overview/blur', 'overview/pipeline', 'overview/pipeline-auto-mode', 'overview/style-components', 'pipelines',
+            'appfolder/style-dialogs')
 BMS_STAND = os.path.join(STATE_DIR, 'uebersicht-vorher.json')
 
 
@@ -507,7 +508,7 @@ def dconf_read(key):
     return run(['dconf', 'read', BMS + key], 10)[1].strip()
 
 
-UEBERSICHT_FASSUNG = 2  # dunkler und weicher als in 1.0.36; ältere Einrichtung bietet „Ausführen“ wieder an
+UEBERSICHT_FASSUNG = 3  # 3: Ordner dunkel mit heller Schrift; dunkler und weicher als in 1.0.36; ältere Einrichtung bietet „Ausführen“ wieder an
 
 
 def chk_uebersicht():
@@ -536,6 +537,14 @@ def uebersicht_jobs():
         if not os.path.exists(BMS_STAND):  # jetzige Werte merken, „Zurück“ stellt genau sie wieder her
             os.makedirs(STATE_DIR, exist_ok=True)
             json.dump({k: dconf_read(k) for k in BMS_KEYS}, open(BMS_STAND, 'w'))
+        else:  # ältere Sicherung um neue Schlüssel ergänzen, damit „Zurück“ auch sie zurückstellt
+            try:
+                stand = json.load(open(BMS_STAND))
+                if any(k not in stand for k in BMS_KEYS):
+                    stand.update({k: dconf_read(k) for k in BMS_KEYS if k not in stand})
+                    json.dump(stand, open(BMS_STAND, 'w'))
+            except (OSError, ValueError):
+                pass
         # eigene Pipeline: starker Weichzeichner, deutlich dunkler
         try:
             cur = dconf_read('pipelines')
@@ -571,7 +580,8 @@ def uebersicht_jobs():
             return GLib.Variant('a{sv}', {k: v(i) for k, i in x.items()})
         text = GLib.Variant('a{sv}', {k: v(i) for k, i in pipes.items()}).print_(True)
         writes = [('pipelines', text), ('overview/blur', 'true'), ('overview/pipeline-auto-mode', 'false'),
-                  ('overview/pipeline', f"'{BMS_PIPE}'"), ('overview/style-components', '2')]
+                  ('overview/pipeline', f"'{BMS_PIPE}'"), ('overview/style-components', '2'),
+                  ('appfolder/style-dialogs', '1')]  # geöffnete Ordner dunkel mit heller Schrift (0 hell, 1 dunkel, 2 automatisch)
         for k, val in writes:
             code, out = run(['dconf', 'write', BMS + k, val], 10)
             if code != 0:
