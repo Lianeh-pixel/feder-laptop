@@ -834,7 +834,7 @@ def chk_wake():
     enabled = hubs and all(read(d + '/power/wakeup') == 'enabled' for d in hubs if os.path.exists(d + '/power/wakeup'))
     if not enabled:
         return 'offen'
-    return 'ok' if marked('wecken-getestet') else 'testen'
+    return 'ok'  # Einrichten reicht, kein Test nötig (Lia, 28.12.2026)
 
 
 def chk_finger():
@@ -863,7 +863,22 @@ def chk_face():
     return 'ok' if howdy_dark_ok() else 'offen'
 
 
+def chk_pm():
+    """Passwortmanager gewählt und installiert. Ohne Wahl zählt ein installiertes Bitwarden."""
+    name = STATE.get('wahl', {}).get('passwortmanager')
+    if name is None:
+        return 'ok' if flatpak_ok('com.bitwarden.desktop') or rpm_ok('bitwarden') else 'offen'
+    if name == 'Keiner':
+        return 'ok'
+    if name == 'Bitwarden':
+        return 'ok' if flatpak_ok('com.bitwarden.desktop') or rpm_ok('bitwarden') else 'offen'
+    fp = {'1Password': 'com.onepassword.OnePassword', 'Proton Pass': 'me.proton.Pass', 'KeePassXC': 'org.keepassxc.KeePassXC'}.get(name)
+    return 'ok' if fp and flatpak_ok(fp) else 'offen'
+
+
 def chk_bitwarden():
+    if STATE.get('wahl', {}).get('passwortmanager', 'Bitwarden') != 'Bitwarden':
+        return 'hide'
     if not (flatpak_ok('com.bitwarden.desktop') or rpm_ok('bitwarden')):
         return 'offen'
     if not os.path.exists('/usr/share/polkit-1/actions/com.bitwarden.Bitwarden.policy'):
@@ -888,8 +903,22 @@ def chk_tresor_app():
     return 'offen' if 'tresor' in rclone_remotes() else 'wartet'
 
 
+ZEIGER_FASSUNG = '3'  # 28.12.2026: dünner, Punkt mit offenen Ecken
+
+
 def chk_cursor():
-    return 'ok' if gget('org.gnome.desktop.interface', 'cursor-theme') not in (None, 'Adwaita', 'default') else 'offen'
+    now = gget('org.gnome.desktop.interface', 'cursor-theme')
+    if now in (None, 'Adwaita', 'default'):
+        return 'offen'
+    if now in [c[1] for c in CURSORS] and STATE.get('zeiger-fassung') != ZEIGER_FASSUNG:
+        return 'update'  # eigener Zeiger in älterer Fassung: „Aktualisieren“
+    return 'ok'
+
+
+def cursor_job():
+    now = gget('org.gnome.desktop.interface', 'cursor-theme')
+    theme = now if now in [c[1] for c in CURSORS] else DEFAULT_CURSOR
+    return [Job('user', 'Mauszeiger wird eingestellt', lambda: (cursor_activate(theme), ''))]
 
 
 def chk_accent():
@@ -1175,6 +1204,54 @@ def open_flatpak(app_id):
     return ['flatpak', 'run', app_id]
 
 
+# --- Feder-Hintergründe (liegen dem Assistant bei, hell und dunkel)
+FEDER_BG_DIR = os.path.join(HOME, '.local', 'share', 'backgrounds', 'feder')
+BACKGROUNDS = [('Schimmer', 'A-schimmer'), ('Seidenband', 'B-seidenband'), ('Feder', 'C-feder'), ('Wellen', 'D-wellen')]
+DEFAULT_CURSOR = 'Tropfen'
+
+
+def bg_paths(stem):
+    return os.path.join(FEDER_BG_DIR, stem + '-hell.jpg'), os.path.join(FEDER_BG_DIR, stem + '-dunkel.jpg')
+
+
+def chk_background():
+    """Erledigt, sobald ein Hintergrund gewählt ist: Feder-Motiv, Diashow oder ein eigenes Bild."""
+    uri = gget(BG, 'picture-uri') or ''
+    if marked('hintergrund') or chk_diashow() == 'ok' or FEDER_BG_DIR in uri:
+        return 'ok'
+    if uri and '/usr/share/backgrounds' not in uri:
+        return 'ok'  # eigenes Bild
+    return 'offen'
+
+
+def set_background(stem):
+    light, dark = bg_paths(stem)
+    if not os.path.exists(light):
+        return False, 'Hintergrundbild fehlt, bitte Assistant neu installieren'
+    gset(BG, 'picture-uri', f"'file://{light}'")
+    gset(BG, 'picture-uri-dark', f"'file://{dark}'")
+    gset(BG, 'picture-options', "'zoom'")
+    gset('org.gnome.desktop.screensaver', 'picture-uri', f"'file://{light}'")
+    STATE.setdefault('wahl', {})['hintergrund'] = stem
+    save_state(STATE)
+    mark('hintergrund')
+    return True, ''
+
+
+def background_jobs():
+    return [Job('user', 'Hintergrund wird eingestellt', lambda: set_background(BACKGROUNDS[0][1]))]
+
+
+def autostart_jobs():
+    def w():
+        for name, src, dst, on in autostart_candidates():
+            if name == 'Proton Mail' or name == STATE.get('wahl', {}).get('passwortmanager', 'Bitwarden'):
+                autostart_set(src, dst, True)
+        mark('autostart')
+        return True, ''
+    return [Job('user', 'Apps beim Anmelden werden eingestellt', w)]
+
+
 def build_steps():
     S = []
     add = S.append
@@ -1184,8 +1261,8 @@ def build_steps():
              lambda: [Job('root', 'Flathub wird eingeschaltet', ['flathub'])]))
     add(Step('tastatur', 'System', 'Tastatur beim Start', 'S',
              'Stellt die Tastatur für das Festplatten-Passwort auf Deutsch, vorher kommt eine Sicherheitsfrage.', chk_keymap, assist='tastatur'))
-    add(Step('wiederherstellung', 'System', 'Wiederherstellungsschlüssel', 'S',
-             'Ein zweiter, langer Schlüssel für die Festplatte, falls du das Passwort vergisst. Du bewahrst ihn in Bitwarden auf.',
+    add(Step('wiederherstellung', 'Passwortmanager', 'Wiederherstellungsschlüssel', 'S',
+             'Ein zweiter, langer Schlüssel für die Festplatte, falls du das Passwort vergisst. Du bewahrst ihn in deinem Passwortmanager auf.',
              chk_recovery, assist='wiederherstellung'))
     add(Step('secureboot', 'System', 'Secure Boot', 'S',
              'Schützt den Start vor fremder Software. Einschalten geht nur im BIOS, Assistant prüft vorher und zeigt dir jeden Schritt.',
@@ -1199,8 +1276,9 @@ def build_steps():
         add(Step('zuklappen', 'System', 'Zuklappen am Monitor', 'A',
                  'Am Monitor passiert beim Zuklappen nichts, unterwegs geht der Laptop in Bereitschaft.', chk_lid,
                  lambda: [Job('root', 'Zuklappen wird eingestellt', ['lid-docked'])], sub='Laptop'))
-        add(Step('wecken', 'System', 'Wecken am Dock', 'S',
-                 'Weckt den zugeklappten Laptop, sobald du ihn am Dock ansteckst, und testet das mit dir.', chk_wake, assist='wecken', sub='Laptop'))
+        add(Step('wecken', 'System', 'Wecken am Dock', 'A',
+                 'Weckt den zugeklappten Laptop, sobald du ihn am Dock ansteckst.', chk_wake,
+                 lambda: [Job('root', 'Wecken am Dock wird eingeschaltet', ['usb-wakeup'])], sub='Laptop'))
         add(Step('akkuprozent', 'System', 'Akku in Prozent', 'A', 'Zeigt oben neben dem Akku-Symbol den Ladestand in Prozent.',
                  chk_batpct, job_batpct, sub='Laptop'))
         add(Step('akku', 'System', 'Akku schonen', 'A',
@@ -1210,8 +1288,10 @@ def build_steps():
     add(Step('gesicht', 'Anmeldung', 'Gesicht', 'S',
              'Öffnet die Einrichtung in Feder FaceID und installiert die App vorher, falls sie fehlt.', chk_face, assist='gesicht'))
     # Anwendungen
-    A = 'Anwendungen'
-    add(Step('bitwarden', A, 'Bitwarden', 'S',
+    A = 'Apps'
+    add(Step('passwortmanager', 'Passwortmanager', 'Passwortmanager', 'S',
+             'Welchen Passwortmanager du nutzt. Assistant installiert ihn und startet ihn beim Anmelden.', chk_pm, assist='passwortmanager'))
+    add(Step('bitwarden', 'Passwortmanager', 'Bitwarden', 'S',
              'Installiert Bitwarden und hilft dir, das Entsperren mit Gesicht und Finger einzuschalten.', chk_bitwarden,
              assist='bitwarden', open_cmd=open_flatpak('com.bitwarden.desktop')))
     add(Step('brave', A, 'Brave', 'L', 'Browser, auch für die Streaming-Apps.', chk_app('com.brave.Browser', ('brave-browser',)),
@@ -1258,6 +1338,8 @@ def build_steps():
     add(Step('chiaki', A, 'chiaki-ng', 'L', 'PS5 Remote Play: deine PS5 übers Netzwerk am Rechner spielen, nur wenn du es brauchst.',
              chk_app('io.github.streetpea.Chiaki4deck'), lambda: flatpak_job('io.github.streetpea.Chiaki4deck', 'chiaki-ng'),
              open_cmd=open_flatpak('io.github.streetpea.Chiaki4deck'), optional=True))
+    add(Step('autostart', A, 'Apps beim Anmelden', 'A', 'Startet Proton Mail und deinen Passwortmanager beim Anmelden. Ändern: Schalter je App.',
+             chk_autostart, autostart_jobs, assist='autostart'))
     # Cloud
     add(Step('cloud', 'Cloud', 'Cloud einbinden', 'S', 'Verbindet deinen Cloud-Speicher und zeigt ihn als Ordner in Files. Den Anbieter wählst du selbst.',
              chk_cloud, assist='cloud'))
@@ -1265,14 +1347,16 @@ def build_steps():
              'Legt in deiner Cloud einen verschlüsselten Ordner „Tresor“ an. Die zwei Passwörter bewahrst du in Bitwarden auf.',
              chk_encrypt, assist='verschluesseln'))
     # Aussehen
-    add(manual_step('hintergrund', 'Hintergrund und Akzentfarbe', 'Du suchst ein Hintergrundbild und eine Akzentfarbe aus.', chk_accent))
+    st = Step('hintergrund', 'Aussehen', 'Hintergrund', 'A', 'Feder-Hintergrund, hell und dunkel passend zum Stil. Ändern: anderes Motiv, Diashow oder eigenes Bild.',
+              chk_background, background_jobs, assist='hintergrund')
+    add(st)
     st = Step('diashow', 'Aussehen', 'Diashow als Hintergrund', 'S',
               'Du wählst einen Ordner mit Bildern und wie oft der Hintergrund wechselt. Die Bilder werden kopiert, so klappt es auch, wenn die Cloud noch nicht verbunden ist.',
               chk_diashow, assist='diashow')
     st.undo = diashow_undo
     add(st)
-    add(Step('mauszeiger', 'Aussehen', 'Mauszeiger', 'S', 'Du wählst einen deiner Mauszeiger oder suchst einen neuen, und er wird eingebunden.',
-             chk_cursor, assist='mauszeiger'))
+    add(Step('mauszeiger', 'Aussehen', 'Mauszeiger', 'A', 'Feder-Mauszeiger „Tropfen“. Ändern: anderer Zeiger oder einen neuen suchen.',
+             chk_cursor, cursor_job, assist='mauszeiger'))
     add(Step('papirus', 'Aussehen', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus))
     add(ext_step('dock', 'Dash to Dock', 'dash-to-dock@micxgx.gmail.com', 'Zeigt die Apps dauerhaft in einem Dock.'))
     st = Step('dockhide', 'Aussehen', 'Dock immer ausblenden', 'A',
@@ -1309,23 +1393,27 @@ def build_steps():
     add(ext_step('tiling', 'Tiling Shell', 'tilingshell@ferrarodomenico.com',
                  'Fenster rasten in festen Bereichen ein, zum Beispiel drei Spalten, nur wenn es passt.'))
     add(Step('uhr', 'Aussehen', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock))
-    add(manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar))
-    st = Step('symbole', 'Aussehen', 'Eigene App-Symbole', 'A',
+    st = manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar)
+    st.cat = 'Anmeldung'
+    add(st)
+    st = Step('symbole', 'Aussehen', 'Feder-Symbole', 'A',
               'Gibt typischen Apps wie Wetter, Kamera, Brave, Steam, Claude und den Web-Apps deine eigenen Symbole, dazu Papierkorb und Downloads. Mit „Zurück“ kommen die alten wieder.',
               chk_symbole, lambda: symbole_jobs())
     st.undo = lambda: symbole_jobs(True)
     add(st)
-    add(manual_step('anmeldebild', 'Anmeldebildschirm',
-                    'Eigenes Bild am Anmeldebildschirm mit „Login Manager Settings“, vorsichtig, weil dort auch FaceID läuft.'))
+    st = manual_step('anmeldebild', 'Anmeldebildschirm',
+                     'Eigenes Bild am Anmeldebildschirm mit „Login Manager Settings“, vorsichtig, weil dort auch FaceID läuft.')
+    st.cat = 'Anmeldung'
+    add(st)
     return S
 
 
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
 # Erledigte Schritte, die man später noch anpassen möchte: zeigen „Ändern“ statt nur einen Haken
-CHANGEABLE = {'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild', 'anmeldebild'}
-WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Anwendungen', 'dockzahlen': 'Aussehen', 'dockfarbe': 'Aussehen', 'dockhide': 'Aussehen', 'dockmulti': 'Aussehen'}
+CHANGEABLE = {'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild', 'anmeldebild'}
+WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Apps', 'dockzahlen': 'Aussehen', 'dockfarbe': 'Aussehen', 'dockhide': 'Aussehen', 'dockmulti': 'Aussehen'}
 
-CATS = ['System', 'Anmeldung', 'Anwendungen', 'Cloud', 'Aussehen']
+CATS = ['Anmeldung', 'Passwortmanager', 'Aussehen', 'Apps', 'Cloud', 'System']
 
 # Anleitungen für die Schritte, die du selbst machst (Einstellungen öffnen, dann „Erledigt“)
 def open_printer():
@@ -1350,6 +1438,7 @@ CURSORS = [('Punkt', 'Punkt'), ('Tropfen', 'Tropfen'), ('Zeiger', 'Zeiger'), ('P
 
 # feste Werte nur für Bildschirmfotos (FEDER_ASSISTANT_TEST=1)
 TEST_STATUS = {
+    'passwortmanager': 'ok',
     'updates': 'offen', 'flathub': 'ok', 'tastatur': 'offen', 'inter': 'offen', 'energie': 'ok', 'zuklappen': 'offen',
     'wecken': 'testen', 'finger': 'ok', 'gesicht': 'ok', 'bitwarden': 'ok', 'brave': 'ok', 'claude': 'ok',
     'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',

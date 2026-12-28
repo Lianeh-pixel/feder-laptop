@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.0.47'
+VERSION = '1.1.0'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -93,10 +93,11 @@ def askpass_env():
         with open(path, 'w') as f:
             f.write(body)
         os.chmod(path, 0o700)
-    # sudo nimmt das Fenster nur mit -A: kleiner Vorschalter „sudo“ vorn im PATH
+    # sudo nimmt das Fenster nur mit -A: kleiner Vorschalter „sudo“ vorn im PATH.
+    # Läuft eine Root-Sitzung, gehen sudo-Aufrufe der Installer ohne neue Abfrage dorthin.
     wrap_dir = os.path.join(HOME, '.local/share/feder-assistant/sudo-askpass')
     wrap = os.path.join(wrap_dir, 'sudo')
-    wbody = '#!/bin/sh\nexec /usr/bin/sudo -A "$@"\n'
+    wbody = f'#!/bin/sh\nexec python3 "{me}" --sudo "$@"\n'
     if read(wrap) != wbody.strip():
         os.makedirs(wrap_dir, exist_ok=True)
         with open(wrap, 'w') as f:
@@ -105,6 +106,111 @@ def askpass_env():
     env = dict(os.environ, NO_COLOR='1', TERM='dumb', SUDO_ASKPASS=path, PATH=wrap_dir + ':' + os.environ.get('PATH', '/usr/bin:/bin'))
     env.pop('SUDO_PROMPT', None)
     return env
+
+
+# ---- Root-Sitzung: eine Bestätigung für einen ganzen Lauf (gleiches Verfahren wie Control 1.7.0)
+SUDO = '/usr/bin/sudo'
+ROOTD = '/usr/libexec/feder-assistant-rootd'
+ROOT_SOCK = f'/run/feder-assistant/{os.getuid()}.sock'
+
+
+def rootd_exec(argv, fds, close_after_send=(), cwd=None):
+    """Befehl über die laufende Root-Sitzung ausführen. Rückgabewert oder None, wenn keine Sitzung läuft."""
+    import socket
+    try:
+        c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        c.connect(ROOT_SOCK)
+    except OSError:
+        return None
+    with c:
+        req = {'argv': list(argv), 'cwd': cwd or os.getcwd(), 'env': {k: os.environ[k] for k in ('LANG', 'LC_ALL', 'TERM') if k in os.environ}}
+        socket.send_fds(c, [json.dumps(req).encode() + b'\n'], list(fds))
+        for f in close_after_send:
+            os.close(f)
+        data = b''
+        while not data.endswith(b'\n'):
+            chunk = c.recv(256)
+            if not chunk:
+                return 1
+            data += chunk
+    m = re.match(rb'EXIT (\d+)', data)
+    return int(m.group(1)) if m else 1
+
+
+def rootd_stream(argv, on_line):
+    r, w = os.pipe()
+    dn = os.open(os.devnull, os.O_RDONLY)
+    res = {}
+    t = threading.Thread(target=lambda: res.setdefault('code', rootd_exec(argv, [dn, w, w], close_after_send=(w, dn))), daemon=True)
+    t.start()
+    with os.fdopen(r, 'r', errors='replace') as f:
+        for line in f:
+            on_line(line.rstrip())
+    t.join()
+    return res.get('code')
+
+
+class RootSession:
+    """Startet die Root-Sitzung per sudo -A (Gesicht, Finger oder Passwort über die Karte im Fenster).
+    Sie endet, sobald Assistant die Leitung schließt (close() oder App beendet), spätestens nach 3 Stunden."""
+    proc = None
+
+    @classmethod
+    def active(cls):
+        return cls.proc is not None and cls.proc.poll() is None and os.path.exists(ROOT_SOCK)
+
+    @classmethod
+    def open(cls):
+        if cls.active():
+            return True
+        if not os.path.exists(ROOTD) or not has('sudo'):
+            return False
+        try:
+            cls.proc = subprocess.Popen([SUDO, '-A', '-p', 'Passwort', ROOTD, str(os.getuid()), str(os.getpid())], stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=askpass_env(),
+                                        start_new_session=True, text=True, errors='replace')
+        except OSError:
+            return False
+        for line in cls.proc.stdout:
+            if line.strip() == 'READY':
+                return True
+        cls.proc.wait()
+        cls.proc = None
+        return False
+
+    @classmethod
+    def close(cls):
+        if cls.proc:
+            try:
+                cls.proc.stdin.close()
+                cls.proc.wait(timeout=10)
+            except Exception:
+                pass
+            cls.proc = None
+
+
+def sudo_shim(args):
+    """„sudo“ in Installer-Skripten: läuft eine Root-Sitzung, ohne neue Abfrage dorthin, sonst normales sudo -A."""
+    rest, i = list(args), 0
+    fallback = False
+    while i < len(rest) and rest[i].startswith('-'):
+        a = rest[i]
+        if a == '--':
+            i += 1
+            break
+        if a in ('-p', '--prompt'):
+            i += 2
+            continue
+        if a.startswith('--') or set(a[1:]) - set('EHnAS'):
+            fallback = True
+            break
+        i += 1
+    cmd = rest[i:]
+    if not fallback and cmd and os.path.exists(ROOT_SOCK):
+        code = rootd_exec(cmd, [0, 1, 2])
+        if code is not None:
+            return code
+    os.execv(SUDO, [SUDO, '-A', *args])
 
 
 CANCEL = [False]  # Abbrechen-Knopf der Fortschrittsseite
@@ -541,6 +647,7 @@ def cursor_activate(theme, archive=None):
     if not cursor_installed(theme):
         return False
     gset('org.gnome.desktop.interface', 'cursor-theme', f"'{theme}'")
+    STATE['zeiger-fassung'] = ZEIGER_FASSUNG
     STATE.setdefault('wahl', {})['mauszeiger'] = theme
     save_state(STATE)
     save_profile()

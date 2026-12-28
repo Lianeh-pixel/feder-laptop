@@ -17,8 +17,8 @@ DATA="$HOME/.local/share/feder-assistant"
 if [ "${1:-}" = "--entfernen" ]; then
   say "Assistant entfernen"
   rm -f "$BIN" "$APPS/$APPID.desktop" "$ICONS/$APPID.svg"
-  rm -rf "$DATA"
-  sudo rm -f /usr/libexec/feder-assistant-helper /usr/share/polkit-1/actions/$APPID.policy
+  rm -rf "$DATA" "$HOME/.local/share/gnome-background-properties/feder.xml"
+  sudo rm -f /usr/libexec/feder-assistant-helper /usr/libexec/feder-assistant-rootd /usr/share/polkit-1/actions/$APPID.policy
   echo "Entfernt. Was Assistant eingerichtet hat, bleibt so. Dein Stand liegt weiter in ~/.local/state/feder-assistant."
   exit 0
 fi
@@ -39,9 +39,27 @@ sed "s|@BIN@|$BIN|" "$WORK/$APPID.desktop" > "$APPS/$APPID.desktop"
 install -m644 "$WORK/$APPID.svg" "$ICONS/$APPID.svg"
 install -m644 "$WORK"/zeiger/*.tar.gz "$DATA/zeiger/"
 install -m644 "$WORK/LIZENZ-Mauszeiger.txt" "$DATA/LIZENZ-Mauszeiger.txt"
+install -m644 "$WORK/symbole.tar.gz" "$DATA/symbole.tar.gz"
+install -m755 "$WORK/dock/feder-dockfarbe.py" "$DATA/feder-dockfarbe.py"
+# Feder-Hintergründe (hell und dunkel), auch in den GNOME-Einstellungen wählbar
+BGD="$HOME/.local/share/backgrounds/feder"
+mkdir -p "$BGD" "$HOME/.local/share/gnome-background-properties"
+install -m644 "$WORK"/hintergruende/*.jpg "$BGD/"
+{
+  echo '<?xml version="1.0"?>'
+  echo '<!DOCTYPE wallpapers SYSTEM "gnome-wp-list.dtd">'
+  echo '<wallpapers>'
+  for n in A-schimmer:Schimmer B-seidenband:Seidenband C-feder:Feder D-wellen:Wellen; do
+    f=${n%%:*}; t=${n#*:}
+    echo "  <wallpaper deleted=\"false\"><name>Feder $t</name><filename>$BGD/$f-hell.jpg</filename><filename-dark>$BGD/$f-dunkel.jpg</filename-dark><options>zoom</options><shade_type>solid</shade_type><pcolor>#1F2B2D</pcolor><scolor>#1F2B2D</scolor></wallpaper>"
+  done
+  echo '</wallpapers>'
+} > "$HOME/.local/share/gnome-background-properties/feder.xml"
+systemctl --user try-restart feder-dockfarbe.service 2>/dev/null || true
 
 say "Helfer einrichten (Passwort, Finger oder Gesicht, falls gefragt)"
 sudo install -o root -g root -m755 "$WORK/feder-assistant-helper" /usr/libexec/feder-assistant-helper
+sudo install -o root -g root -m755 "$WORK/feder-assistant-rootd" /usr/libexec/feder-assistant-rootd
 sudo install -o root -g root -m644 "$WORK/$APPID.policy" /usr/share/polkit-1/actions/$APPID.policy
 
 gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true

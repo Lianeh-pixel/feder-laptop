@@ -356,6 +356,7 @@ class Window(Adw.ApplicationWindow):
             try:
                 export_profile(f.get_path())
                 self.h_sub.set_label('Profil gespeichert: ' + os.path.basename(f.get_path()))
+                self.h_sub.set_visible(True)
             except OSError as e:
                 self.h_sub.set_label(f'Profil nicht gespeichert: {e.strerror}')
         d.save(self, None, done)
@@ -506,7 +507,7 @@ class Window(Adw.ApplicationWindow):
         return r
 
     # ---------- Ausführen
-    def run_steps(self, steps, back='steps', after=None):
+    def run_steps(self, steps, back='steps', after=None, groups=None):
         if self.busy:
             return
         self.busy, self.cancel = True, False
@@ -516,8 +517,9 @@ class Window(Adw.ApplicationWindow):
             for j in s.jobs():
                 jobs.append((s, j))
         p = Page(self)
-        ring = Ring(300)
-        ring.set_margin_top(56)
+        flow = self.flow is not None
+        ring = Ring(180 if flow else 300)
+        ring.set_margin_top(100 if flow else 56)
         glyph = Gtk.Box()
         ring.add('g', glyph)
         p.body.append(ring)
@@ -527,7 +529,30 @@ class Window(Adw.ApplicationWindow):
         detail.set_margin_top(10)
         detail.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         detail.set_max_width_chars(70)
-        p.body.append(detail)
+        if not groups:
+            p.body.append(detail)
+        gmarks = []
+        if groups:
+            gbox = Gtk.Box(spacing=44, halign=Gtk.Align.CENTER, margin_top=44)
+            for gname, gsteps in groups:
+                if not gsteps:
+                    continue
+                holder = Gtk.Box(valign=Gtk.Align.CENTER)
+                holder.append(mark_circle('', 30))
+                r = Gtk.Box(spacing=12)
+                r.append(holder)
+                r.append(label(gname, 'groupname'))
+                gbox.append(r)
+                gmarks.append((holder, [x.id for x in gsteps], ['']))
+            p.body.append(gbox)
+
+        def set_groups(cur_sid, done_ids):
+            for holder, ids, state in gmarks:
+                new = 'done' if all(x in done_ids for x in ids) else ('now' if cur_sid in ids else '')
+                if new != state[0]:
+                    state[0] = new
+                    clear(holder)
+                    holder.append(mark_circle(new, 30))
         def do_cancel():
             self.cancel = True
             CANCEL[0] = True
@@ -546,16 +571,31 @@ class Window(Adw.ApplicationWindow):
             ring.set('progress', 'g', min((st['i'] + st['frac']) / total, 0.99))
             secs = int(time.time() - st['jobstart'])
             t = f'{secs // 60}:{secs % 60:02d}'
-            sub.set_label(f"{st['state']} · {t}" if st['state'] else t)
+            sub.set_label(st['state'] if groups else (f"{st['state']} · {t}" if st['state'] else t))
             detail.set_label(st['line'])
             return st['alive']
         GLib.timeout_add(1000, refresh)
 
         def ui(i, j, s, state):
             clear(glyph)
-            glyph.append(icon(CAT_ICON[s.cat][0], CAT_ICON[s.cat][1], 64, 1.2))
+            if groups:
+                pct = label(f'{int(i / total * 100)} %', 'h1', center=True)
+                glyph.append(pct)
+            else:
+                glyph.append(icon(CAT_ICON.get(s.cat, ('system', PETROL))[0], CAT_ICON.get(s.cat, ('system', PETROL))[1], 64, 1.2))
             st.update(i=i, frac=0.0, state=state, line='', jobstart=time.time())
-            title.set_label(j.label + (f'  ({i + 1} von {total})' if total > 1 else ''))
+            if groups:
+                order = []
+                for x, _j in jobs:
+                    if x not in order:
+                        order.append(x)
+                k = order.index(s)
+                nxt = next((x for x in order[k + 1:] if x.id not in result['failed']), None)
+                title.set_label(j.label)
+                st['state'] = f'Schritt {k + 1} von {len(order)}' + (f' · als Nächstes {nxt.name}' if nxt else '')
+                set_groups(s.id, {x.id for x in order[:k]})
+            else:
+                title.set_label(j.label + (f'  ({i + 1} von {total})' if total > 1 else ''))
             refresh()
 
         def on_line(line):
@@ -601,7 +641,21 @@ class Window(Adw.ApplicationWindow):
                         if args is None:
                             continue
                         GLib.idle_add(ui, i, j, s, 'Bitte bestätigen: in die Kamera schauen oder Finger auflegen')
-                        if has('sudo'):
+                        code = None
+                        if RootSession.active():
+                            GLib.idle_add(ui, i, j, s, 'Läuft')
+                            lines = []
+
+                            def sink(line, lines=lines):
+                                lines.append(line)
+                                if LINE_SINK[0]:
+                                    LINE_SINK[0](line)
+                            code = rootd_stream([HELPER] + args, sink)
+                            out = '\n'.join(lines)
+                            denied = False
+                        if code is not None:
+                            pass
+                        elif has('sudo'):
                             code, out = run_live(['sudo', '-A', '-p', 'Passwort', HELPER] + args, 7200, env=askpass_env(), detach=True,
                                                  killable=False)
                             denied = code != 0 and '@@' not in out
@@ -621,7 +675,7 @@ class Window(Adw.ApplicationWindow):
                         # Installer laufen jetzt unsichtbar im Hintergrund, ihre Ausgabe erscheint hier
                         cmd = j.payload()
                         if cmd:
-                            GLib.idle_add(ui, i, j, s, 'Läuft, bei Bedarf mit Gesicht, Finger oder Passwort bestätigen')
+                            GLib.idle_add(ui, i, j, s, 'Läuft' if RootSession.active() else 'Läuft, bei Bedarf mit Gesicht, Finger oder Passwort bestätigen')
                             code, out = run_live(['bash', '-c', cmd], 7200, env=askpass_env(), detach=True)
                             ok, msg = code == 0, out[-2000:]
                     log(f'{s.name}: {j.label}: {"ok" if ok else "FEHLER " + (msg or "")[-1500:]}')
@@ -655,8 +709,9 @@ class Window(Adw.ApplicationWindow):
     def show_result(self, steps, failed, term, back, msgs=None, cancelled=False):
         msgs = msgs or {}
         p = Page(self)
-        ring = Ring(220)
-        ring.set_margin_top(56)
+        flow = getattr(self, 'flow', None) is not None
+        ring = Ring(180 if flow else 220)
+        ring.set_margin_top(100 if flow else 56)
         p.body.append(ring)
         if failed or cancelled:
             ring.add('x', icon('cross', RASP, 52, 1.6))
@@ -706,9 +761,10 @@ class Window(Adw.ApplicationWindow):
 
     def assist_page(self, glyph, color, tag, title, sub='', ring_steps=None, back='steps'):
         p = Page(self, back=back)
-        ring = Ring(240)
-        ring.set_margin_top(64)
-        ring.add('g', icon(glyph, color, 64, 1.3))
+        flow = getattr(self, 'flow', None) is not None
+        ring = Ring(180 if flow else 240)
+        ring.set_margin_top(100 if flow else 64)
+        ring.add('g', icon(glyph, color, 56 if flow else 64, 1.3))
         if ring_steps:
             ring.set('progress', 'g', ring_steps[0] / ring_steps[1])
         else:
@@ -948,9 +1004,9 @@ class Window(Adw.ApplicationWindow):
                'if [ -z "$dev" ]; then echo "Keine verschlüsselte Festplatte gefunden."; '
                'else echo "Gib gleich dein Festplatten-Passwort ein (klappt es nicht: y und z vertauschen)."; echo; '
                'if sudo systemd-cryptenroll --recovery-key "$dev" && sudo cryptsetup luksDump "$dev" | grep -q systemd-recovery; then '
-               f'touch "{stamp}"; echo; echo "Fertig: Der Schlüssel oben ist jetzt gültig. Speichere ihn in Bitwarden."; '
+               f'touch "{stamp}"; echo; echo "Fertig: Der Schlüssel oben ist jetzt gültig. Speichere ihn in deinem Passwortmanager."; '
                'else echo; echo "Es wurde kein Schlüssel angelegt. Schließ das Fenster und versuch es in Assistant noch einmal."; fi; fi; echo; '
-               'read -r -p "Schlüssel in Bitwarden gespeichert? Dann Enter drücken, das Fenster leert sich. "; clear')
+               'read -r -p "Schlüssel sicher abgelegt? Dann Enter drücken, das Fenster leert sich. "; clear')
 
         def check_existing():
             # schon vorher (z. B. im Terminal) erzeugt: einmal mit Bestätigung nachsehen
@@ -967,15 +1023,16 @@ class Window(Adw.ApplicationWindow):
             ok = os.path.exists(stamp)
             if ok:
                 q = self.assist_page('lock', OCHER, 'Wiederherstellungsschlüssel · Schritt 2 von 2',
-                                     'Speichere den Schlüssel in Bitwarden',
-                                     'Als sichere Notiz, zum Beispiel „Festplatte Laptop“. Prüf am Handy, ob du ihn dort siehst.',
+                                     ('Schreib den Schlüssel auf' if pm_name() == 'Keiner' else f'Speichere den Schlüssel in {pm_name()}'),
+                                     ('Bewahr ihn sicher und getrennt vom Laptop auf.' if pm_name() == 'Keiner' else
+                                      'Als sichere Notiz, zum Beispiel „Festplatte Laptop“. Prüf am Handy, ob du ihn dort siehst.'),
                                      ring_steps=(2, 2))
 
                 def done():
                     s.check()
                     self.go('steps')
-                q.buttons(button('Bitwarden öffnen', 'second', lambda: start(open_flatpak('com.bitwarden.desktop')) if flatpak_ok(
-                    'com.bitwarden.desktop') else start(['bitwarden']), 236), button('Erledigt', 'main', done, 236))
+                q.buttons(None if pm_name() == 'Keiner' else button(f'{pm_name()} öffnen', 'second', open_pm, 236),
+                          button('Erledigt', 'main', done, 236))
             else:
                 q = self.assist_page('key', RASP, 'Wiederherstellungsschlüssel',
                                      'Noch kein Schlüssel gefunden',

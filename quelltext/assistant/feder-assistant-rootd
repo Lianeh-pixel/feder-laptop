@@ -1,0 +1,144 @@
+#!/usr/bin/python3 -I
+# Assistant: Root-Sitzung für einen Einrichtungs-Lauf.
+# Wird einmal per „sudo -A“ gestartet (eine Bestätigung mit Gesicht, Finger oder Passwort) und führt danach
+# Befehle des Benutzers als root aus, bis Assistant seine stdin-Leitung schließt (Ende des Laufs, App beendet)
+# oder spätestens nach 3 Stunden. Es wird kein Passwort gespeichert.
+#
+# Aufruf:  sudo -A /usr/libexec/feder-assistant-rootd UID APP_PID
+# Nur Assistant selbst (APP_PID) und Programme, die Assistant gestartet hat, dürfen Befehle schicken.
+# Socket:  /run/feder-assistant/UID.sock (gehört dem Benutzer, 0600; Verbindungen werden per SO_PEERCRED geprüft)
+# Anfrage: eine JSON-Zeile {"argv": [...], "cwd": "..."} plus stdin/stdout/stderr als Dateideskriptoren (SCM_RIGHTS)
+# Antwort: „EXIT n“
+import json, os, socket, struct, subprocess, sys, threading, time
+
+MAX_SECONDS = 3 * 3600
+SECURE_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+
+
+def start_time(pid):
+    try:
+        with open(f'/proc/{pid}/stat') as f:
+            return f.read().rsplit(')', 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def parent(pid):
+    try:
+        with open(f'/proc/{pid}/stat') as f:
+            return int(f.read().rsplit(')', 1)[1].split()[1])
+    except (OSError, IndexError, ValueError):
+        return 0
+
+
+def descends_from(pid, app_pid, app_start):
+    """Ist pid Assistant selbst oder ein Nachfahre davon? (Startzeit schützt vor wiederverwendeten Nummern)"""
+    if start_time(app_pid) != app_start:
+        return False
+    for _ in range(64):
+        if pid == app_pid:
+            return True
+        if pid <= 1:
+            return False
+        pid = parent(pid)
+    return False
+
+
+def main():
+    if os.geteuid() != 0 or len(sys.argv) != 3 or not sys.argv[1].isdigit() or not sys.argv[2].isdigit():
+        print('Aufruf: sudo feder-assistant-rootd UID APP_PID', file=sys.stderr)
+        return 2
+    uid, app_pid = int(sys.argv[1]), int(sys.argv[2])
+    app_start = start_time(app_pid)
+    if app_start is None:
+        return 2
+    if uid == 0:
+        return 2
+    import pwd
+    user = pwd.getpwuid(uid)
+    run_dir = '/run/feder-assistant'
+    os.makedirs(run_dir, mode=0o755, exist_ok=True)
+    path = os.path.join(run_dir, f'{uid}.sock')
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o177)
+    srv.bind(path)
+    os.umask(old)
+    os.chown(path, uid, user.pw_gid)
+    os.chmod(path, 0o600)
+    srv.listen(8)
+
+    def stop(*_):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        os._exit(0)
+
+    # Ende, sobald Assistant die Leitung schließt
+    def watch_stdin():
+        while sys.stdin.buffer.read(1):
+            pass
+        stop()
+    threading.Thread(target=watch_stdin, daemon=True).start()
+    threading.Timer(MAX_SECONDS, stop).start()
+
+    base_env = {'PATH': SECURE_PATH, 'HOME': '/root', 'USER': 'root', 'LOGNAME': 'root', 'SHELL': '/bin/bash',
+                'SUDO_USER': user.pw_name, 'SUDO_UID': str(uid), 'SUDO_GID': str(user.pw_gid),
+                'LANG': os.environ.get('LANG', 'C.UTF-8'), 'TERM': os.environ.get('TERM', 'dumb')}
+
+    def handle(conn):
+        fds = []
+        try:
+            pid_, puid, _gid = struct.unpack('3i', conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))
+            if puid not in (uid, 0) or not descends_from(pid_, app_pid, app_start):
+                conn.sendall(b'EXIT 126 nicht erlaubt\n')
+                return
+            msg, fds, _flags, _addr = socket.recv_fds(conn, 65536, 3)
+            req = json.loads(msg.decode().split('\n', 1)[0])
+            argv = req.get('argv')
+            if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv) or len(fds) != 3:
+                conn.sendall(b'EXIT 2\n')
+                return
+            cwd = req.get('cwd') if isinstance(req.get('cwd'), str) and os.path.isdir(req.get('cwd')) else '/'
+            env = dict(base_env)
+            for k in ('LANG', 'LC_ALL', 'TERM'):
+                if isinstance(req.get('env', {}).get(k), str):
+                    env[k] = req['env'][k]
+            try:
+                p = subprocess.Popen(argv, stdin=fds[0], stdout=fds[1], stderr=fds[2], cwd=cwd, env=env,
+                                     close_fds=True, start_new_session=True)
+            except OSError as e:
+                os.write(fds[2], f'{argv[0]}: {e}\n'.encode())
+                conn.sendall(b'EXIT 127\n')
+                return
+            for f in fds:
+                os.close(f)
+            fds = []
+            code = p.wait()
+            conn.sendall(f'EXIT {code if code >= 0 else 128 - code}\n'.encode())
+        except Exception as e:
+            try:
+                conn.sendall(f'EXIT 1 {e}\n'.encode())
+            except OSError:
+                pass
+        finally:
+            for f in fds:
+                try:
+                    os.close(f)
+                except OSError:
+                    pass
+            conn.close()
+
+    sys.stdout.write('READY\n')
+    sys.stdout.flush()
+    while True:
+        conn, _ = srv.accept()
+        threading.Thread(target=handle, args=(conn,), daemon=True).start()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

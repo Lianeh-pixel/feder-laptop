@@ -1,0 +1,897 @@
+
+# ---------------------------------------------------------------- Einrichtung (1.1.0) und Startseite „Einstellungen“
+
+# Ablauf (Lia, 28.12.2026): Preparation läuft nach einer Bestätigung ohne weiteres Eingreifen durch.
+PHASES = [('Preparation', PETROL), ('Authentication', GREEN), ('Credentials', OCHER), ('Cloud Integration', PETROL),
+          ('Secure Boot', RASP)]
+PREP_GROUPS = [
+    ('Design', ['hintergrund', 'mauszeiger', 'dock', 'dockhide', 'leiste', 'dockfarbe', 'uebersicht', 'dockzahlen',
+                'perfection', 'quick', 'tiling', 'uhr', 'papirus']),
+    ('Energie', ['energie', 'akku', 'akkuprozent']),
+    ('System', ['updates', 'tastatur', 'inter', 'zuklappen', 'wecken']),
+    ('Apps', ['flathub', 'brave', 'claude', 'discord', 'proton', 'steam', 'capture', 'control', 'editor', 'faceid',
+              'files', 'notes', 'office', 'printer', 'webapps']),
+    ('Abschluss', ['autostart', 'symbole']),
+]
+PREP_IDS = [i for _, ids in PREP_GROUPS for i in ids]
+PREP_SUMMARY = {'Design': 'Hintergrund, Mauszeiger, Dock, Symbole, Erweiterungen',
+                'Energie': 'Energiesparen, Akku schonen, Akku in Prozent',
+                'System': 'Updates, Tastatur, Inter, Zuklappen, Wecken',
+                'Apps': 'Flathub, alle Apps und Web-Apps',
+                'Abschluss': 'Apps beim Anmelden, Feder-Symbole'}
+PHASE_STEPS = {1: ['finger', 'gesicht'], 2: ['passwortmanager', 'bitwarden', 'wiederherstellung'], 3: ['cloud', 'verschluesseln', 'tresor'],
+               4: ['secureboot']}
+PHASE_TEXT = ['Design, Energie, System, Apps', 'Finger, Gesicht', 'Passwortmanager, Wiederherstellungsschlüssel',
+              'Cloud einbinden, Tresor', 'Neustart ins BIOS, optional']
+
+# Passwortmanager: Name, Flatpak, Startdatei für „Apps beim Anmelden“
+PASSWORD_MANAGERS = [('Bitwarden', 'com.bitwarden.desktop'), ('1Password', 'com.onepassword.OnePassword'),
+                     ('Proton Pass', 'me.proton.Pass'), ('KeePassXC', 'org.keepassxc.KeePassXC'), ('Keiner', None)]
+AUTOSTART_APPS += [('1Password', ('com.onepassword.OnePassword.desktop', '1password.desktop')),
+                   ('Proton Pass', ('me.proton.Pass.desktop', 'proton-pass.desktop')),
+                   ('KeePassXC', ('org.keepassxc.KeePassXC.desktop',))]
+
+CAT_ICON.update({'Passwortmanager': ('key', OCHER), 'Apps': ('apps', OCHER)})
+
+CSS = CSS + b'''
+.side { background-color: rgba(255,255,255,.34); border-radius: 22px 0 0 22px; }
+button.siderow { background: none; box-shadow: none; border-radius: 14px; min-height: 46px; padding: 0 16px; }
+button.siderow:hover { background-color: rgba(255,255,255,.55); }
+button.siderow.sel { background-color: rgba(255,255,255,.85); }
+.sidename { font-size: 16px; font-weight: 500; }
+.siderow.sel .sidename { font-weight: 650; }
+.krow { min-height: 56px; padding: 2px 0; }
+button.krowbtn { background: none; box-shadow: none; border-radius: 14px; min-height: 56px; padding: 2px 12px; margin: 0 -12px; }
+button.krowbtn:hover { background-color: rgba(255,255,255,.6); }
+button.pill.soft { background: rgba(23,119,124,.12); color: #17777C; }
+button.pill.soft:hover { background: rgba(23,119,124,.2); }
+button.linkchip { background-color: rgba(255,255,255,.62); color: #17777C; border-radius: 999px; font-size: 13px; font-weight: 600;
+  padding: 5px 14px; min-height: 0; box-shadow: none; }
+button.linkchip:hover { background-color: rgba(255,255,255,.9); }
+.hero { background-color: rgba(255,255,255,.78); border-radius: 16px; padding: 18px 22px; }
+.heroicon { background-color: rgba(23,119,124,.08); border-radius: 999px; }
+.heroname { font-size: 22px; font-weight: 650; }
+.sechead { font-size: 15px; font-weight: 650; color: #1F2B2D; }
+.kcard { background-color: rgba(255,255,255,.72); border-radius: 12px; padding: 10px 18px; min-height: 52px; }
+button.kcardbtn { background: none; box-shadow: none; padding: 0; border-radius: 12px; }
+button.kcardbtn:hover .kcard { background-color: rgba(255,255,255,.95); }
+.groupname { font-size: 21px; font-weight: 600; }
+.stepname { font-size: 12px; color: #5D6D6E; }
+.stepname.now { color: #1F2B2D; font-weight: 600; }
+button.radio { background: none; box-shadow: none; border-radius: 14px; padding: 8px 12px; min-height: 0; }
+button.radio:hover { background-color: rgba(255,255,255,.6); }
+'''
+
+
+def open_app(cmd, step_id):
+    """Eigene App öffnen, fehlt sie: über Assistant installieren."""
+    def f(self=None):
+        exe = shutil.which(cmd) or os.path.join(HOME, '.local/bin', cmd)
+        if os.path.exists(exe):
+            start([exe])
+        elif APP_WIN[0]:
+            APP_WIN[0].run_steps([APP_WIN[0].step(step_id)], back='home')
+    return f
+
+
+APP_WIN = [None]
+# Verknüpfungen oben je Bereich: eigene Apps und die passende Seite der GNOME-Einstellungen
+CAT_LINKS = {
+    'Anmeldung': [('FaceID', open_app('faceid', 'faceid')), ('Fingerabdruck', lambda: settings_panel('system users', 'users')),
+                  ('Benutzer', lambda: settings_panel('system users', 'users'))],
+    'Passwortmanager': [('Datenschutz und Sicherheit', lambda: settings_panel('privacy', 'security'))],
+    'Aussehen': [('Darstellung', lambda: settings_panel('appearance', 'background')),
+                 ('Erweiterungen', lambda: start(['gnome-extensions-app']) or start(['flatpak', 'run', 'com.mattjakeman.ExtensionManager']))],
+    'Apps': [('App-Einstellungen', lambda: settings_panel('applications'))],
+    'Cloud': [('Online-Konten', lambda: settings_panel('online-accounts'))],
+    'System': [('Control', open_app('feder-control', 'control')), ('Energie', lambda: settings_panel('power')),
+               ('Tastatur', lambda: settings_panel('keyboard')), ('Bildschirme', lambda: settings_panel('display')),
+               ('Profil sichern', lambda: APP_WIN[0].profile_save()), ('Profil laden', lambda: APP_WIN[0].profile_load())],
+}
+
+
+def pm_name():
+    return STATE.get('wahl', {}).get('passwortmanager', 'Bitwarden')
+
+
+def pm_flatpak():
+    return dict(PASSWORD_MANAGERS).get(pm_name())
+
+
+def open_pm():
+    fp = pm_flatpak()
+    if fp and flatpak_ok(fp):
+        start(open_flatpak(fp))
+    elif pm_name() == 'Bitwarden' and has('bitwarden'):
+        start(['bitwarden'])
+
+
+def mark_circle(state, size=22):
+    """Kreis für Fortschrittslisten: done (grüner Haken), now (Petrol), sonst leer."""
+    a = Gtk.DrawingArea(content_width=size, content_height=size, valign=Gtk.Align.CENTER)
+
+    def draw(_a, cr, w, h):
+        r = size / 2 - 1.5
+        if state == 'done':
+            cr.set_source_rgb(0x23 / 255, 0x91 / 255, 0x6A / 255)
+            cr.arc(w / 2, h / 2, r + 1, 0, 6.2832)
+            cr.fill()
+            cr.set_source_rgb(1, 1, 1)
+            cr.set_line_width(2.2)
+            cr.move_to(w * .3, h * .52)
+            cr.line_to(w * .45, h * .66)
+            cr.line_to(w * .72, h * .36)
+            cr.stroke()
+        elif state == 'fail':
+            cr.set_source_rgb(0xBE / 255, 0x42 / 255, 0x5F / 255)
+            cr.arc(w / 2, h / 2, r + 1, 0, 6.2832)
+            cr.fill()
+        elif state == 'now':
+            cr.set_source_rgb(0x1B / 255, 0x8C / 255, 0x91 / 255)
+            cr.set_line_width(3)
+            cr.arc(w / 2, h / 2, r, 0, 4.7)
+            cr.stroke()
+        else:
+            cr.set_source_rgb(0xC5 / 255, 0xD0 / 255, 0xCF / 255)
+            cr.set_line_width(2)
+            cr.arc(w / 2, h / 2, r, 0, 6.2832)
+            cr.stroke()
+    a.set_draw_func(draw)
+    return a
+
+
+def _flow_go(self, name):
+    """In der Einrichtung führt „zurück zu den Schritten“ zum nächsten Schritt des Ablaufs."""
+    if name == 'steps' and self.flow is not None:
+        GLib.idle_add(lambda: (self.flow_next(), False)[1])
+        return
+    if name in ('steps', 'home'):
+        self.build_home()
+        return
+    self.stack.set_visible_child_name(name)
+
+
+def _flow_show_steps(self, cat, show=True):
+    if cat == 'Anwendungen':
+        cat = 'Apps'
+    self.tab = cat if cat in CATS else self.tab
+    if show and self.flow is None:
+        self.build_home()
+    elif self.flow is None and self.stack.get_visible_child_name() == 'home':
+        self.build_home()
+
+
+_orig_put = Window.put
+
+
+def _flow_put(self, name, widget, show=True):
+    if self.flow is not None and isinstance(widget, Page) and name != 'home':
+        widget.add_overlay(self.stepper(self.flow['phase']))
+    _orig_put(self, name, widget, show)
+
+
+Window.go = _flow_go
+Window.show_steps = _flow_show_steps
+Window.put = _flow_put
+Window.flow = None
+Window.tab = 'Aussehen'
+
+
+def _stepper(self, cur):
+    box = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=18, can_target=False)
+    for i, (name, _c) in enumerate(PHASES):
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, width_request=118)
+        st = 'done' if i < cur else ('now' if i == cur else '')
+        c = mark_circle(st, 18)
+        c.set_halign(Gtk.Align.CENTER)
+        col.append(c)
+        col.append(label(name, 'stepname now' if st == 'now' else 'stepname', center=True))
+        box.append(col)
+    return box
+
+
+Window.stepper = _stepper
+
+
+# ---------- Startseite
+def prep_open(self):
+    return [self.step(i) for i in PREP_IDS if any(s.id == i for s in self.steps) and self.step(i).status in ('offen', 'testen')]
+
+
+def prep_done(self):
+    if STATE.get('preparation-fertig'):
+        return True
+    rest = [s for s in self.prep_open() if s.id != 'updates']
+    return self.checked and not rest
+
+
+def _build_home(self):
+    if not self.checked:
+        p = Page(self)
+        p.heading('Schaue nach …', '', top=300)
+        self.put('home', p)
+        return
+    if not self.prep_done():
+        self.home_welcome()
+    else:
+        self.home_settings()
+
+
+def home_welcome(self):
+    p = Page(self)
+    ring = Ring(180)
+    ring.set_margin_top(150)
+    ring.add('g', icon('feather', PETROL, 64, 1.3))
+    ring.set('ok', 'g')
+    p.body.append(ring)
+    p.heading('Willkommen', 'Assistant richtet diesen Rechner ein.', top=28)
+    p.buttons(button('Einrichtung starten', 'main', lambda: self.setup_overview(), 300))
+    self.put('home', p)
+
+
+def home_settings(self):
+    APP_WIN[0] = self
+    cat = self.tab if self.tab in CATS else 'Aussehen'
+    self.tab = cat
+    page = Page(self)
+    split = Gtk.Box()
+    side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=300, hexpand=False)
+    side.set_hexpand(False)
+    side.add_css_class('side')
+    lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=84, margin_start=26, margin_end=26)
+    for c in CATS:
+        if not self.visible(c):
+            continue
+        b = Gtk.Button()
+        b.add_css_class('siderow')
+        if c == cat:
+            b.add_css_class('sel')
+        inner = Gtk.Box(spacing=14)
+        g, col = CAT_ICON.get(c, ('system', PETROL))
+        inner.append(icon(g, col, 22))
+        n = label(c, 'sidename')
+        n.set_hexpand(True)
+        inner.append(n)
+        if self.open_count(c):
+            inner.append(dot(OCHER, 7))
+        b.set_child(inner)
+        b.connect('clicked', lambda _b, c=c: (setattr(self, 'tab', c), self.build_home()))
+        lst.append(b)
+    side.append(lst)
+    side.append(Gtk.Box(vexpand=True))
+    left = [s for p in range(1, 5) for s in self.phase_open(p) if s.id != 'secureboot']
+    if self.prep_open() or left:
+        sb = button('Einrichtung fortsetzen', 'second', lambda: self.setup_overview(), 248)
+        sb.set_halign(Gtk.Align.CENTER)
+        side.append(sb)
+    side.append(Gtk.Box(height_request=34))
+    split.append(side)
+    right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, margin_start=50, margin_end=56)
+    h = label(cat, 'h1')
+    h.set_margin_top(76)
+    right.append(h)
+    self.h_sub = label('', 'sub')
+    self.h_sub.set_visible(False)
+    right.append(self.h_sub)
+    content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_end=10)
+    hero = self.konfig_hero(cat)
+    hero.set_margin_top(16)
+    content.append(hero)
+    rows = self.konfig_rows(cat)
+    rows.set_margin_bottom(30)
+    content.append(rows)
+    sw = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+    sw.set_child(content)
+    right.append(sw)
+    split.append(right)
+    page.body.append(split)
+    split.set_vexpand(True)
+    self.put('home', page)
+
+
+def konfig_detail(self, s):
+    w = STATE.get('wahl', {})
+    if s.id == 'mauszeiger' and s.status == 'ok':
+        return gget('org.gnome.desktop.interface', 'cursor-theme') or ''
+    if s.id == 'hintergrund' and s.status == 'ok':
+        if chk_diashow() == 'ok':
+            return 'Diashow'
+        stem = w.get('hintergrund')
+        uri = gget(BG, 'picture-uri') or ''
+        for n, st in BACKGROUNDS:
+            if st in uri:
+                return 'Feder ' + n
+        return 'Eigenes Bild' if uri else ''
+    if s.id == 'autostart' and s.status == 'ok':
+        on = [n for n, _src, _dst, o in autostart_candidates() if o]
+        return ', '.join(on) if on else 'Keine'
+    if s.id == 'passwortmanager' and s.status == 'ok':
+        return pm_name()
+    if s.id == 'cloud' and s.status == 'ok':
+        return ', '.join(sorted({os.path.basename(p) for r, p, u, sub in cloud_dirs() if os.path.ismount(p)}))
+    if s.status == 'passt-nicht':
+        return 'Passt nicht zu deiner GNOME-Version'
+    return ''
+
+
+WAIT_TEXT = {'tresor': 'Ordner verschlüsseln', 'webapps': 'Brave', 'dockzahlen': 'Dash to Dock', 'dockfarbe': 'Dash to Dock',
+             'dockhide': 'Dash to Dock', 'dockmulti': 'Dash to Dock'}
+SECTIONS = {
+    'Aussehen': [('Hintergrund und Zeiger', ['hintergrund', 'diashow', 'mauszeiger']),
+                 ('Dock', ['dock', 'dockhide', 'dockmulti', 'dockfarbe', 'dockzahlen']),
+                 ('Oberfläche', ['leiste', 'uebersicht', 'uhr', 'papirus', 'symbole']),
+                 ('Erweiterungen', ['perfection', 'quick', 'tiling'])],
+    'Apps': [('Allgemein', ['flathub', 'autostart', 'webapps']),
+             ('Feder-Apps', ['capture', 'control', 'editor', 'faceid', 'files', 'notes', 'office', 'printer', 'tresor']),
+             ('Weitere Apps', ['brave', 'claude', 'discord', 'proton', 'steam', 'chiaki'])],
+    'System': [('Updates', ['updates']), ('Energie', ['energie', 'akku', 'akkuprozent', 'zuklappen', 'wecken']),
+               ('Start und Sicherheit', ['tastatur', 'secureboot']), ('Schrift', ['inter'])],
+    'Anmeldung': [('Entsperren', ['finger', 'gesicht']), ('Aussehen', ['profilbild', 'anmeldebild'])],
+    'Passwortmanager': [('', ['passwortmanager', 'bitwarden', 'wiederherstellung'])],
+    'Cloud': [('', ['cloud', 'verschluesseln'])],
+}
+
+
+STEP_GLYPH = {
+    'hintergrund': 'image', 'diashow': 'image', 'mauszeiger': 'pointer', 'dock': 'apps', 'dockhide': 'apps', 'dockmulti': 'monitor',
+    'dockfarbe': 'brush', 'dockzahlen': 'apps', 'leiste': 'monitor', 'uebersicht': 'search', 'uhr': 'history', 'papirus': 'star',
+    'symbole': 'feather', 'perfection': 'brush', 'quick': 'system', 'tiling': 'monitor',
+    'flathub': 'download', 'autostart': 'power', 'webapps': 'apps', 'updates': 'download', 'energie': 'power', 'akku': 'battery',
+    'akkuprozent': 'battery', 'zuklappen': 'devices', 'wecken': 'plug', 'tastatur': 'keyboard', 'secureboot': 'shield',
+    'inter': 'feather', 'finger': 'finger', 'gesicht': 'face', 'profilbild': 'image', 'anmeldebild': 'lock',
+    'passwortmanager': 'key', 'bitwarden': 'lock', 'wiederherstellung': 'key', 'cloud': 'cloud', 'verschluesseln': 'lock',
+}
+
+
+def short_explain(text):
+    t = (text or '').split('. ')[0].rstrip('.')
+    return t if len(t) <= 70 else t[:68].rsplit(' ', 1)[0] + ' …'
+
+
+def konfig_hero(self, cat):
+    """Übersichtskarte oben (wie in den Windows-Einstellungen): Bild oder Symbol, Stand, Verknüpfungen."""
+    hero = Gtk.Box(spacing=24)
+    hero.add_css_class('hero')
+    items = [x for x in self.visible(cat) if x.status != 'opt']
+    done = sum(1 for x in items if x.status == 'ok')
+    if cat == 'Aussehen':
+        uri = gget(BG, 'picture-uri') or ''
+        path = urllib.parse.unquote(uri[7:]) if uri.startswith('file://') else ''
+        if chk_diashow() == 'ok' or not os.path.isfile(path):
+            pics = sorted(glob.glob(os.path.join(DIASHOW_DIR, '*.jpg')) + glob.glob(os.path.join(DIASHOW_DIR, '*.png')))
+            path = pics[0] if pics else bg_paths(BACKGROUNDS[0][1])[0]
+        area = Gtk.DrawingArea(content_width=196, content_height=110, valign=Gtk.Align.CENTER)
+        try:
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 392, 220, False)
+
+            def draw(_a, cr, w, h, pb=pb):
+                r = 12
+                cr.new_sub_path()
+                cr.arc(w - r, r, r, -1.5708, 0)
+                cr.arc(w - r, h - r, r, 0, 1.5708)
+                cr.arc(r, h - r, r, 1.5708, 3.1416)
+                cr.arc(r, r, r, 3.1416, 4.7124)
+                cr.close_path()
+                cr.clip()
+                cr.scale(w / pb.get_width(), h / pb.get_height())
+                Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+                cr.paint()
+            area.set_draw_func(draw)
+        except GLib.Error:
+            pass
+        hero.append(area)
+        main = self.konfig_detail(self.step('hintergrund')) or 'Hintergrund'
+        sub = 'Mauszeiger ' + (gget('org.gnome.desktop.interface', 'cursor-theme') or '')
+    else:
+        g, col = CAT_ICON.get(cat, ('system', PETROL))
+        circ = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=96, height_request=96)
+        circ.add_css_class('heroicon')
+        ib = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True)
+        ib.append(icon(g, col, 44, 1.4))
+        circ.append(ib)
+        hero.append(circ)
+        main = {'Passwortmanager': pm_name(), 'Cloud': self.konfig_detail(self.step('cloud')) or 'Keine Cloud verbunden',
+                'System': 'Laptop' if is_laptop() else 'PC'}.get(cat, cat)
+        sub = ''
+    t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER, hexpand=True)
+    t.append(label(main, 'heroname'))
+    t.append(label(f'{done} von {len(items)} eingerichtet' + (f' · {sub}' if sub else ''), 'row-detail'))
+    links = CAT_LINKS.get(cat, [])
+    if links:
+        lr = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=8, row_spacing=8, max_children_per_line=3, margin_top=12, halign=Gtk.Align.START, homogeneous=False)
+        for txt, fn in links:
+            b = Gtk.Button()
+            b.add_css_class('linkchip')
+            inner = Gtk.Box(spacing=6)
+            inner.append(Gtk.Label(label=txt))
+            inner.append(icon('out', PETROL, 14))
+            b.set_child(inner)
+            b.connect('clicked', lambda *_b, f=fn: (setattr(self, 'recheck', True), f()))
+            lr.append(b)
+        t.append(lr)
+    hero.append(t)
+    return hero
+
+
+def konfig_rows(self, cat):
+    """Karten eines Bereichs, in Abschnitte gegliedert."""
+    items = self.visible(cat)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    seen = set()
+    secs = SECTIONS.get(cat, [('', [])])
+    for title, ids in secs + [('Weitere', None)]:
+        group = [x for x in items if (x.id in ids if ids is not None else x.id not in seen)]
+        seen |= {x.id for x in group}
+        if not group:
+            continue
+        if title and len(secs) > 1:
+            h = label(title, 'sechead')
+            h.set_margin_top(22)
+            h.set_margin_bottom(6)
+            box.append(h)
+        for x in sorted(group, key=lambda x: ids.index(x.id) if ids and x.id in ids else 99):
+            box.append(self.konfig_row(x))
+    return box
+
+
+def konfig_row(self, s):
+    """Einheitliche Zeile: Name + aktueller Wert links, rechts genau ein Bedienelement."""
+    act = None
+    undo = getattr(s, 'undo', None)
+    right = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
+    detail = self.konfig_detail(s)
+    if s.kind == 'A' and undo and s.status in ('ok', 'offen', 'opt'):
+        sw = Gtk.Switch(active=s.status == 'ok', valign=Gtk.Align.CENTER)
+
+        def toggled(w, _p, s=s):
+            if w.get_active() == (s.status == 'ok'):
+                return
+            if w.get_active():
+                self.run_steps([s], back='home')
+            else:
+                self.run_steps([Step(s.id + '-zurueck', s.cat, s.name + ' aus', 'A', s.explain, lambda: 'offen', s.undo)], back='home')
+        sw.connect('notify::active', toggled)
+        right.append(sw)
+    elif s.status == 'ok':
+        if s.id in CHANGEABLE:
+            right.append(icon('chev', MUTED, 18, 1.8))
+            act = lambda s=s: self.start_assist(s)
+        elif s.kind == 'L' and s.open_cmd:
+            b = Gtk.Button(label='Öffnen')
+            b.add_css_class('openlink')
+            b.connect('clicked', lambda *_: start(s.open_cmd))
+            right.append(b)
+        else:
+            right.append(icon('check', GREEN, 20, 2.2))
+    elif s.status == 'wartet':
+        right.append(label('Wartet auf ' + WAIT_TEXT.get(s.id, WAITS_FOR.get(s.id, '')), 'muted'))
+    elif s.status == 'passt-nicht':
+        right.append(label('Passt nicht', 'muted'))
+    else:
+        txt = 'Aktualisieren' if getattr(s, 'update', False) else 'Einrichten'
+        b = Gtk.Button(label=txt)
+        b.add_css_class('pill')
+        b.add_css_class('soft')
+        if s.kind in 'AL' and s._jobs is not None:
+            b.connect('clicked', lambda *_: self.run_steps([s], back='home'))
+        else:
+            b.connect('clicked', lambda *_: self.start_assist(s))
+        right.append(b)
+    inner = Gtk.Box(spacing=16)
+    g = STEP_GLYPH.get(s.id, 'system')
+    ib = Gtk.Box(width_request=28, valign=Gtk.Align.CENTER)
+    ib.append(icon(g, TEXT2, 22, 1.5))
+    inner.append(ib)
+    t = text_rows(s.name, detail or short_explain(s.explain))
+    t.get_last_child().set_ellipsize(Pango.EllipsizeMode.END)
+    inner.append(t)
+    inner.append(right)
+    inner.add_css_class('kcard')
+    if act:
+        b = Gtk.Button()
+        b.add_css_class('kcardbtn')
+        b.set_child(inner)
+        b.set_tooltip_text(s.explain)
+        b.connect('clicked', lambda *_: act())
+        return b
+    inner.set_tooltip_text(s.explain)
+    return inner
+
+
+for _f in (prep_open, prep_done, home_welcome, home_settings, konfig_detail, konfig_row, konfig_rows, konfig_hero):
+    setattr(Window, _f.__name__, _f)
+Window.build_home = _build_home
+
+
+def _update_home(self):
+    if self.stack.get_visible_child_name() == 'home' and self.flow is None:
+        self.build_home()
+
+
+Window.update_home = _update_home
+
+
+# ---------- Ablauf
+def phase_open(self, p):
+    if p == 0:
+        return self.prep_open()
+    out = []
+    for i in PHASE_STEPS[p]:
+        if any(s.id == i for s in self.steps):
+            s = self.step(i)
+            if s.status in ('offen', 'testen', 'wartet') or (i == 'secureboot' and s.status == 'opt'):
+                out.append(s)
+    return out
+
+
+def setup_overview(self):
+    p = Page(self, back='home')
+    h = label('Ablauf', 'h1', center=True)
+    h.set_margin_top(84)
+    p.body.append(h)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, halign=Gtk.Align.CENTER, margin_top=34)
+    box.set_size_request(460, -1)
+    for i, (name, col) in enumerate(PHASES):
+        done = not self.phase_open(i)
+        r = Gtk.Box(spacing=20, margin_top=8, margin_bottom=8)
+        if done:
+            c = mark_circle('done', 38)
+        else:
+            c = Gtk.Label(label=str(i + 1))
+            c.add_css_class('numdot')
+            c.set_size_request(38, 38)
+        r.append(c)
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, valign=Gtk.Align.CENTER)
+        t.append(label(name, 'row-name'))
+        t.append(label('Erledigt' if done else PHASE_TEXT[i], 'row-detail'))
+        r.append(t)
+        box.append(r)
+    p.body.append(box)
+    p.buttons(button('Abbrechen', 'second', lambda: self.go('home'), 236), button('Starten', 'main', lambda: self.flow_start(), 236))
+    self.put('setup', p)
+
+
+def flow_start(self):
+    self.flow = {'phase': 0, 'failed': {}, 'queue': None}
+    if self.prep_open():
+        self.prep_confirm()
+    else:
+        self.flow_next_phase()
+
+
+def flow_next_phase(self):
+    self.flow['phase'] += 1
+    self.flow['queue'] = None
+    if self.flow['phase'] >= 4:
+        self.flow_finish()
+        return
+    self.flow_next()
+
+
+def flow_next(self):
+    """Nächster offener Schritt der aktuellen Phase, sonst nächste Phase."""
+    f = self.flow
+    if f is None:
+        self.build_home()
+        return
+    ph = f['phase']
+    if ph >= 4:
+        self.flow_finish()
+        return
+    if f['queue'] is None:
+        f['queue'] = [s.id for s in self.phase_open(ph)]
+        if ph == 2 and f['queue'] and 'passwortmanager' not in f['queue']:
+            f['queue'].insert(0, 'passwortmanager')  # Frage nach dem Passwortmanager immer zuerst
+    while f['queue']:
+        sid = f['queue'].pop(0)
+        if sid == 'passwortmanager':
+            self.flow_pm()
+            return
+        s = self.step(sid)
+        s.check()
+        if s.status not in ('offen', 'testen', 'wartet'):
+            continue
+        if sid == 'tresor':
+            if s.status == 'wartet':
+                continue
+            self.run_steps([s], after=lambda ok: self.flow_after_run([s], ok))
+            return
+        self.start_assist(s)
+        return
+    self.flow_next_phase()
+
+
+def flow_after_run(self, steps, ok):
+    for s in steps:
+        s.check()
+        if s.status in ('offen',) and not ok:
+            self.flow['failed'][s.id] = True
+    self.flow_next()
+
+
+# ---------- Preparation
+def prep_confirm(self):
+    ask_kb = any(s.id == 'tastatur' for s in self.prep_open())
+    sel = {'kb': None}
+    p = Page(self, back=lambda: self.flow_cancel())
+    ring = Ring(180)
+    ring.set_margin_top(100)
+    ring.add('g', icon('face', PETROL, 56, 1.3))
+    ring.set('ok', 'g')
+    p.body.append(ring)
+    t = label('PREPARATION', 'tag', center=True)
+    t.set_margin_top(24)
+    p.body.append(t)
+    p.heading('Einmal bestätigen', 'Gesicht, Finger oder Passwort. Danach läuft alles ohne weitere Abfrage.', top=8)
+    self.prep_status = p.sub
+    if ask_kb:
+        q = label('Hat dein Festplatten-Passwort y, z, Umlaute oder Sonderzeichen?', 'row-detail', center=True)
+        q.set_margin_top(26)
+        p.body.append(q)
+        chips = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER, margin_top=10)
+        cards = []
+
+        def pick(v):
+            sel['kb'] = v
+            for c, val in cards:
+                (c.add_css_class if val == v else c.remove_css_class)('sel')
+            go.set_sensitive(True)
+        for txt, val in (('Ja', 'englisch'), ('Nein', 'deutsch')):
+            b = Gtk.Button(label=txt)
+            b.add_css_class('card')
+            b.set_size_request(120, 46)
+            b.connect('clicked', lambda _b, v=val: pick(v))
+            cards.append((b, val))
+            chips.append(b)
+        p.body.append(chips)
+
+    def confirm():
+        if ask_kb:
+            STATE.setdefault('wahl', {})['tastatur'] = sel['kb']
+            save_state(STATE)
+            kb = self.step('tastatur')
+            if sel['kb'] == 'deutsch':
+                kb._jobs = lambda: [Job('root', 'Tastatur beim Start wird umgestellt', ['keymap-de'])]
+                kb.kind = 'A'
+            else:
+                kb.check()
+        go.set_sensitive(False)
+        self.prep_status.set_label('In die Kamera schauen oder Finger auflegen …')
+        self.bg(RootSession.open, lambda ok: self.prep_run() if ok is True else self.prep_denied())
+    go = button('Bestätigen', 'main', confirm, 236)
+    go.set_sensitive(not ask_kb)
+    p.buttons(button('Abbrechen', 'second', lambda: self.flow_cancel(), 236), go)
+    self.put('confirm', p)
+
+
+def prep_denied(self):
+    self.prep_status.set_label('Bestätigung abgebrochen oder abgelehnt. Bitte nochmal.')
+    btn = getattr(self.stack.get_child_by_name('confirm'), 'btnbox', None)
+    if btn:
+        btn.get_last_child().set_sensitive(True)
+
+
+def flow_cancel(self):
+    self.flow = None
+    RootSession.close()
+    self.refresh()
+    self.build_home()
+
+
+def prep_run(self):
+    steps = [s for s in self.prep_open() if s.kind in 'AL' and s._jobs is not None]
+    groups = [(g, [s for s in steps if s.id in ids]) for g, ids in PREP_GROUPS]
+
+    def after(ok):
+        for s in steps:
+            if s.status in ('offen',):
+                self.flow['failed'][s.id] = True
+        STATE['preparation-fertig'] = True
+        save_state(STATE)
+        self.flow_next_phase()
+    self.run_steps(steps, after=after, groups=groups)
+
+
+# ---------- Credentials
+def flow_pm(self):
+    """Welcher Passwortmanager? Bitwarden bekommt danach das Entsperren mit Gesicht und Finger."""
+    in_flow = self.flow is not None
+    p = Page(self, back=(lambda: self.flow_next()) if in_flow else 'home')
+    t = label('CREDENTIALS' if in_flow else 'PASSWORTMANAGER', 'tag', center=True)
+    t.set_margin_top(110)
+    p.body.append(t)
+    h = label('Welchen Passwortmanager nutzt du?', 'h1', center=True)
+    h.set_margin_top(8)
+    p.body.append(h)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER, margin_top=30)
+    box.set_size_request(340, -1)
+    sel = {'v': pm_name()}
+    holders = []
+
+    def pick(v):
+        sel['v'] = v
+        for holder, name in holders:
+            clear(holder)
+            holder.append(_radio_on() if name == v else mark_circle('', 20))
+    for name, fp in PASSWORD_MANAGERS:
+        b = Gtk.Button()
+        b.add_css_class('radio')
+        inner = Gtk.Box(spacing=16)
+        holder = Gtk.Box(valign=Gtk.Align.CENTER)
+        inner.append(holder)
+        sub = 'Entsperren mit Gesicht oder Finger' if name == 'Bitwarden' else ('Installiert' if fp and flatpak_ok(fp) else '')
+        inner.append(text_rows(name, sub))
+        b.set_child(inner)
+        b.connect('clicked', lambda _b, v=name: pick(v))
+        holders.append((holder, name))
+        box.append(b)
+    p.body.append(box)
+    pick(sel['v'])
+
+    def go():
+        STATE.setdefault('wahl', {})['passwortmanager'] = sel['v']
+        save_state(STATE)
+        for i in ('passwortmanager', 'bitwarden'):
+            self.step(i).check()
+        self.flow_install_pm()
+    p.buttons(button('Weiter', 'main', go, 236))
+    self.put('assist', p)
+
+
+def _radio_on():
+    a = Gtk.DrawingArea(content_width=20, content_height=20, valign=Gtk.Align.CENTER)
+
+    def draw(_a, cr, w, h):
+        cr.set_source_rgb(0x1B / 255, 0x8C / 255, 0x91 / 255)
+        cr.set_line_width(2)
+        cr.arc(10, 10, 8.5, 0, 6.2832)
+        cr.stroke()
+        cr.arc(10, 10, 4.5, 0, 6.2832)
+        cr.fill()
+    a.set_draw_func(draw)
+    return a
+
+
+def flow_install_pm(self):
+    """Gewählten Passwortmanager installieren (Bitwarden installiert sein eigener Schritt mit Entsperren)."""
+    name, fp = pm_name(), pm_flatpak()
+    if not fp or name == 'Bitwarden' or flatpak_ok(fp):
+        self.pm_autostart()
+        self.step('passwortmanager').check()
+        self.go('steps')
+        return
+    tmp = Step('pm', 'Passwortmanager', name, 'L', '', lambda: 'ok' if flatpak_ok(fp) else 'offen',
+               lambda: flatpak_job(fp, name))
+
+    def after(ok):
+        global _flatpaks
+        _flatpaks = None
+        if ok:
+            self.pm_autostart()
+        elif self.flow is not None:
+            self.flow['failed']['passwortmanager'] = True
+        self.step('passwortmanager').check()
+        self.go('steps')
+    self.run_steps([tmp], after=after)
+
+
+def pm_autostart(self):
+    for n, src, dst, on in autostart_candidates():
+        if n == pm_name():
+            autostart_set(src, dst, True)
+
+
+# ---------- Abschluss
+def flow_finish(self):
+    self.flow['phase'] = 4
+    RootSession.close()
+    for s in self.steps:
+        s.check()
+    failed = [s for s in self.steps if s.id in self.flow['failed'] and s.status in ('offen',)]
+    sb = [s for s in self.phase_open(4)]
+    p = Page(self)
+    ring = Ring(180)
+    ring.set_margin_top(100)
+    ring.add('ok', icon('check', TEXT, 50, 1.4))
+    ring.set('ok', 'ok')
+    p.body.append(ring)
+    p.heading('Fertig', 'Einmal ab- und anmelden, damit Dock, Symbole und Erweiterungen erscheinen.', top=24)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, halign=Gtk.Align.CENTER, margin_top=24)
+    box.set_size_request(420, -1)
+    if failed:
+        box.append(label('NICHT GEKLAPPT', 'shd'))
+    for s in failed[:4]:
+        b = Gtk.Button(label='Nochmal')
+        b.add_css_class('openlink')
+        b.connect('clicked', lambda _b, s=s: self.run_steps([s], back='home'))
+        box.append(row(icon('cross', RASP, 20, 2), s.name, 'Grund im Protokoll', b))
+    if len(failed) > 4:
+        box.append(label(f'… und {len(failed) - 4} weitere unter Einstellungen', 'row-detail', center=True))
+    for s in sb:
+        sh = label('OPTIONAL', 'shd')
+        sh.set_margin_top(14 if failed else 0)
+        box.append(sh)
+        b = Gtk.Button(label='Starten')
+        b.add_css_class('openlink')
+        b.connect('clicked', lambda _b, s=s: self.start_assist(s))
+        box.append(row(icon('shield', OCHER, 20), 'Secure Boot', 'Neustart ins BIOS', b))
+    p.body.append(box)
+
+    def later():
+        self.flow = None
+        self.build_home()
+
+    def logout():
+        self.flow = None
+        start(['gnome-session-quit', '--logout'])
+        self.build_home()
+    p.buttons(button('Später', 'second', later, 236), button('Ab- und anmelden', 'main', logout, 236))
+    self.put('done', p)
+
+
+for _f in (phase_open, setup_overview, flow_start, flow_next_phase, flow_next, flow_after_run, prep_confirm, prep_denied,
+           flow_cancel, prep_run, flow_pm, flow_install_pm, pm_autostart, flow_finish):
+    setattr(Window, _f.__name__, _f)
+
+
+# ---------- Hintergrund ändern
+def a_background(self):
+    p = Page(self, back='steps')
+    h = label('Hintergrund', 'h1', center=True)
+    h.set_margin_top(84)
+    p.body.append(h)
+    p.body.append(label('Hell und dunkel wechseln automatisch mit dem Stil.', 'sub', center=True))
+    grid = Gtk.Grid(column_spacing=14, row_spacing=14, halign=Gtk.Align.CENTER, margin_top=44)
+    cur = STATE.get('wahl', {}).get('hintergrund')
+    for i, (name, stem) in enumerate(BACKGROUNDS):
+        b = Gtk.Button()
+        b.add_css_class('card')
+        if stem == cur and chk_diashow() != 'ok':
+            b.add_css_class('sel')
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        light, _dark = bg_paths(stem)
+        tw, th = 168, 94
+        area = Gtk.DrawingArea(content_width=tw, content_height=th)
+        try:
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(light, tw * 2, th * 2, False)
+
+            def draw(_a, cr, w, h, pb=pb):
+                cr.scale(w / pb.get_width(), h / pb.get_height())
+                Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+                cr.paint()
+            area.set_draw_func(draw)
+        except GLib.Error:
+            pass
+        box.append(area)
+        box.append(label(name, 'cardname', center=True))
+        b.set_child(box)
+
+        def choose(_b, stem=stem):
+            if chk_diashow() == 'ok':
+                diashow_undo()
+            set_background(stem)
+            self.step('hintergrund').check()
+            self.a_background()
+        b.connect('clicked', choose)
+        grid.attach(b, i, 0, 1, 1)
+    p.body.append(grid)
+    p.buttons(button('Diashow', 'second', lambda: self.a_diashow(), 200),
+              button('Eigenes Bild', 'second', lambda: (setattr(self, 'recheck', True), settings_panel('background', 'appearance')), 200),
+              button('Fertig', 'main', lambda: self.go('steps'), 200))
+    self.put('assist', p)
+
+
+Window.a_background = a_background
+_orig_start_assist = Window.start_assist
+
+
+def _start_assist(self, s):
+    if s.assist == 'hintergrund':
+        self.a_background()
+    elif s.assist == 'passwortmanager':
+        self.flow_pm()
+    else:
+        _orig_start_assist(self, s)
+
+
+Window.start_assist = _start_assist

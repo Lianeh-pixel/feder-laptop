@@ -434,8 +434,53 @@ WantedBy=default.target
                              {'brave': 'Fehler: Keine Verbindung zu brave-browser-rpm-release.s3.brave.com'})
         elif what.startswith('assist:'):
             self.start_assist(self.step(what[7:]))
-        elif what.startswith('steps:'):
-            self.show_steps(what.split(':', 1)[1])
+        elif what.startswith('steps:') or what.startswith('settings:'):
+            STATE['preparation-fertig'] = True
+            self.tab = what.split(':', 1)[1]
+            self.flow = None
+            self.build_home()
+        elif what == 'ablauf':
+            self.setup_overview()
+        elif what == 'confirm':
+            self.flow = {'phase': 0, 'failed': {}, 'queue': None}
+            self.prep_confirm()
+        elif what == 'prep':
+            self.flow = {'phase': 0, 'failed': {}, 'queue': None}
+
+            def fake_job(n):
+                def w():
+                    for k in range(1, 40):
+                        if LINE_SINK[0]:
+                            LINE_SINK[0](f'[ {k}/96] Installieren  feder-note-1.0.11-1.fc45.noarch')
+                        time.sleep(0.1)
+                    return True, ''
+                return w
+            steps = [self.step(i) for i in PREP_IDS if any(x.id == i for x in self.steps)]
+            for x in steps:
+                x._jobs = (lambda x=x: [Job('user', f'{x.name} wird installiert', fake_job(x.name))])
+            fast = [x for x in steps if x.id not in ('notes', 'office', 'printer', 'webapps', 'autostart', 'symbole')]
+            for x in fast:
+                x._jobs = (lambda x=x: [Job('user', x.name, lambda: (True, ''))])
+            self.run_steps(steps, after=lambda ok: None, groups=[(g, [x for x in steps if x.id in ids]) for g, ids in PREP_GROUPS])
+        elif what == 'pm':
+            self.flow = {'phase': 2, 'failed': {}, 'queue': []}
+            self.flow_pm()
+        elif what == 'auth':
+            self.flow = {'phase': 1, 'failed': {}, 'queue': []}
+            self.a_finger()
+        elif what == 'cloud-flow':
+            self.flow = {'phase': 3, 'failed': {}, 'queue': []}
+            self.a_cloud()
+        elif what == 'finish':
+            self.flow = {'phase': 4, 'failed': {'steam': True}, 'queue': []}
+            self.flow_finish()
+        elif what == 'flowtest':
+            for x in self.steps:
+                if x.id in PREP_IDS:
+                    x.status = 'ok'
+            self.flow_start()
+        elif what == 'bg':
+            self.a_background()
         elif what != 'home':
             {'cursor': self.a_cursor, 'cursor-neu': self.a_cursor_new, 'cloud': self.a_cloud, 'encrypt': self.a_encrypt,
              'keyboard': self.a_keyboard, 'bitwarden-3': lambda: self.a_bitwarden(), 'manual': lambda: self.a_manual(self.step('hintergrund'))
@@ -520,6 +565,8 @@ class Askpass(Gtk.Application):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] == '--sudo':
+        sys.exit(sudo_shim(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] == '--askpass':
         r = askpass_client(sys.argv[2] if len(sys.argv) > 2 else '')
         if r is None:
