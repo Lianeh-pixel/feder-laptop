@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.1.17'
+VERSION = '1.1.18'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -479,12 +479,50 @@ def load_profile():
 _files = {}
 
 
+def _fetch(url, effective=False):
+    if has('curl'):
+        args = ['curl', '-fsSL', '--connect-timeout', '10', '--max-time', '30', '-A', 'feder-assistant']
+        if effective:
+            args += ['-o', '/dev/null', '-w', '%{url_effective}']
+        code, out = run(args + [url], 40)
+        if code != 0:
+            raise RuntimeError(out.strip()[-200:] or f'curl {code}')
+        return out
+    req = urllib.request.Request(url, headers={'User-Agent': 'feder-assistant'})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return r.geturl() if effective else r.read().decode('utf-8', 'replace')
+
+
+def gh_files_ohne_api(repo, where):
+    """Ohne GitHub-API (kein Limit von 60 pro Stunde): dist/versionen.json bzw. Release-Seite (wie Control 1.7.10)."""
+    if where == 'dist':
+        raw = f'https://raw.githubusercontent.com/{repo}/main/dist/'
+        names = json.loads(_fetch(raw + 'versionen.json')).get('dateien', [])
+        return [(n, raw + urllib.parse.quote(n)) for n in names]
+    final = _fetch(f'https://github.com/{repo}/releases/latest', effective=True).strip()
+    tag = final.rsplit('/tag/', 1)[1] if '/tag/' in final else ''
+    if not tag:
+        return []
+    html = _fetch(f'https://github.com/{repo}/releases/expanded_assets/{tag}')
+    out = []
+    for href in sorted(set(re.findall(r'href="(/' + re.escape(repo) + r'/releases/download/[^"]+)"', html))):
+        out.append((urllib.parse.unquote(href.rsplit('/', 1)[1]), 'https://github.com' + href))
+    return out
+
+
 def gh_files(repo, where):
     """(Name, Download-URL) aus dist/ bzw. aus den Releases."""
     key = (repo, where)
     if key in _files:
         return _files[key]
     files = []
+    try:
+        files = gh_files_ohne_api(repo, where)
+    except Exception as e:
+        log(f'GitHub ohne API {repo}: {e}')
+    if files:
+        _files[key] = files
+        return files
     try:
         if where == 'dist':
             url = f'https://api.github.com/repos/{repo}/contents/dist'
