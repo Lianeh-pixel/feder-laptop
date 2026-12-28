@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.1.24'
+VERSION = '1.1.25'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -501,10 +501,25 @@ def _fetch(url, effective=False):
         return r.geturl() if effective else r.read().decode('utf-8', 'replace')
 
 
+def main_commit(repo):
+    """Neuester Commit auf main über git info/refs (kein API-Limit), sonst „main“."""
+    try:
+        req = urllib.request.Request(f'https://github.com/{repo}.git/info/refs?service=git-upload-pack',
+                                     headers={'User-Agent': 'git/2.0 feder-assistant'})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            m = re.search(rb'([0-9a-f]{40}) refs/heads/main\b', r.read())
+        if m:
+            return m.group(1).decode()
+    except Exception as e:
+        log(f'main-Commit {repo}: {e}')
+    return 'main'
+
+
 def gh_files_ohne_api(repo, where):
     """Ohne GitHub-API (kein Limit von 60 pro Stunde): dist/versionen.json bzw. Release-Seite (wie Control 1.7.10)."""
     if where == 'dist':
-        raw = f'https://raw.githubusercontent.com/{repo}/main/dist/'
+        # raw.githubusercontent.com löst „main“ bis zu 5 Min. verzögert auf: über den Commit laden (wie Control 1.7.15)
+        raw = f'https://raw.githubusercontent.com/{repo}/{main_commit(repo)}/dist/'
         names = json.loads(_fetch(raw + 'versionen.json')).get('dateien', [])
         return [(n, raw + urllib.parse.quote(n)) for n in names]
     final = _fetch(f'https://github.com/{repo}/releases/latest', effective=True).strip()
