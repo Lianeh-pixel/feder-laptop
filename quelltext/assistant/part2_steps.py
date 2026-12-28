@@ -690,23 +690,84 @@ def brave_own_fix():
         open(f, 'w', encoding='utf-8').write(re.sub(r'^Icon=.*$', 'Icon=' + name, txt, flags=re.M))
 
 
-# Netflix lädt nicht, solange Brave Shields an sind (Lia 28.12.): Shields nur für Netflix aus, per Brave-Richtlinie.
-# Gilt für Brave als rpm und als Flatpak (das Flatpak liest /etc/brave/policies vom System).
-BRAVE_POLICY = '/etc/brave/policies/managed/feder-assistant.json'
-SHIELDS_AUS = ('netflix',)
+# Netflix lädt nicht, solange Brave Shields an sind (Lia 28.12.): Shields nur für Netflix aus, als Seiten-Eintrag
+# im Brave-Profil, genau wie der Schalter beim Löwen ihn setzt. Nur bei geschlossenem Brave, Sicherung daneben.
+# Keine Richtlinie: die zeigt in Brave „Von Organisation verwaltet“ (Lia: Hinweis raus).
+BRAVE_POLICY = '/etc/brave/policies/managed/feder-assistant.json'  # aus 1.1.50, wird beim Update entfernt
+SHIELDS_AUS = {'netflix': ('www.netflix.com',)}  # netflix.com leitet sofort dorthin weiter
+BRAVE_PROFILES = (os.path.join(HOME, '.config', 'BraveSoftware', 'Brave-Browser'),
+                  os.path.join(HOME, '.var', 'app', 'com.brave.Browser', 'config', 'BraveSoftware', 'Brave-Browser'))
 
 
-def brave_shields_needed():
-    if not brave_cmd():
-        return False
+def brave_profile():
+    """Ordner des Brave-Profils passend zur Installation (rpm oder Flatpak)."""
+    b = brave_cmd()
+    if not b:
+        return None
+    return BRAVE_PROFILES[1] if b[0] == 'flatpak' else BRAVE_PROFILES[0]
+
+
+def shields_hosts():
     aus = set(STATE.get('webapps_aus', []))
-    return any(w not in aus for w in SHIELDS_AUS) and not os.path.exists(BRAVE_POLICY)
+    return [h for wid, hosts in SHIELDS_AUS.items() if wid not in aus for h in hosts]
+
+
+def _brave_prefs():
+    d = brave_profile()
+    f = os.path.join(d, 'Default', 'Preferences') if d else None
+    data = {}
+    if f and os.path.exists(f):
+        try:
+            data = json.load(open(f, encoding='utf-8'))
+        except (OSError, ValueError):
+            return f, None
+    return f, data
+
+
+def shields_missing():
+    f, data = _brave_prefs()
+    if not f or data is None:
+        return []
+    ex = data.get('profile', {}).get('content_settings', {}).get('exceptions', {}).get('braveShields', {})
+    return [h for h in shields_hosts() if (ex.get(f'*://{h}/*,*') or {}).get('setting') != 2]
+
+
+def brave_running():
+    return bool(find_procs(('brave', 'brave-browser', 'brave-browser-stable')))
+
+
+def shields_set():
+    """Fehlende Einträge ins Profil schreiben (Brave muss zu sein). True, wenn danach alles passt."""
+    miss = shields_missing()
+    if not miss:
+        return True
+    if brave_running():
+        return False
+    f, data = _brave_prefs()
+    if data is None:
+        return False
+    if os.path.exists(f):
+        shutil.copy2(f, f + '.vor-assistant')
+    else:
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+    stamp = str(int((time.time() + 11644473600) * 1000000))
+    ex = data.setdefault('profile', {}).setdefault('content_settings', {}).setdefault('exceptions', {}) \
+        .setdefault('braveShields', {})
+    for h in miss:
+        ex[f'*://{h}/*,*'] = {'last_modified': stamp, 'setting': 2}
+    tmp = f + '.feder-tmp'
+    with open(tmp, 'w', encoding='utf-8') as fh:
+        json.dump(data, fh, separators=(',', ':'))
+    os.replace(tmp, f)
+    if LINE_SINK[0]:
+        LINE_SINK[0]('Netflix: Shields aus')
+    return True
 
 
 def chk_webapps():
     if not brave_cmd():
         return 'ok' if not webapps_missing() else 'wartet'
-    if brave_shields_needed():
+    if shields_missing() and not brave_running():
         return 'update'
     if webapps_wrong_name() or webapps_wrong_class() or webapps_wrong_icon() or brave_own_apps():
         return 'update'
@@ -789,6 +850,7 @@ def webapps_job():
         webapps_fix_class()
         webapps_fix_icons()
         brave_own_fix()
+        shields_set()
         made = []
         for wid, name, url, _ in webapps_missing():
             if CANCEL[0]:
@@ -809,8 +871,7 @@ def webapps_job():
             for j in symbole_jobs():
                 j.payload()
         return True, ''
-    return [Job('user', 'Web-Apps werden angelegt', work),
-            Job('root', 'Netflix in Brave wird freigegeben', lambda: ['brave-shields'] if brave_shields_needed() else None)]
+    return [Job('user', 'Web-Apps werden angelegt', work)]
 
 
 # --- Keine Zahlen-Blasen an den App-Symbolen im Dock (Dash to Dock)
