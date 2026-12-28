@@ -258,6 +258,8 @@ def main():
         camera_rule(a[1], a[2], a[3])
     elif cmd == 'ir-store' and len(a) == 1:
         ir_store()
+    elif cmd == 'auth' and len(a) == 1:
+        print('ok')  # nur Passwortabfrage vor einer Gesichtsaufnahme
     elif cmd == 'ir-on' and len(a) == 1:
         ir_on()
     else:

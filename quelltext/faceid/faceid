@@ -12,7 +12,7 @@ from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 import cairo
 
 APP_ID = 'io.github.lianehpixel.FaceID'
-VERSION = '1.1.0'
+VERSION = '1.1.1'
 HELPER = '/usr/libexec/faceid-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -256,6 +256,11 @@ class Camera:
     def close(self):
         self.stop_ev.set()
 
+    def light_on(self):
+        if os.path.exists(EMITTER) and os.path.exists(EMITTER_CONF):
+            threading.Thread(target=run, args=([EMITTER, 'run', '--config', EMITTER_CONF],), kwargs={'timeout': 15},
+                             daemon=True).start()
+
     def loop(self):
         try:
             import cv2
@@ -277,7 +282,11 @@ class Camera:
         if not cap.isOpened():
             GLib.idle_add(self.on_frame, None, {'error': 'Kamera lässt sich nicht öffnen'})
             return
-        times, fails = [], 0
+        times, fails, frames, dark, tries = [], 0, 0, 0, 0
+        try:
+            limit = read_config()['dark_threshold']
+        except Exception:
+            limit = 60.0
         try:
             while not self.stop_ev.is_set():
                 ok, frame = cap.read()
@@ -294,6 +303,17 @@ class Camera:
                 now = time.time()
                 times = [t for t in times if now - t < 2] + [now]
                 gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                # Manche Kameras vergessen das IR-Licht beim Start des Bildstroms: während er läuft erneut einschalten,
+                # einmal nach den ersten Bildern und noch bis zu dreimal, solange das Bild dunkel bleibt.
+                frames += 1
+                hist = cv2.calcHist([gray], [0], None, [8], [0, 256])
+                total = float(hist.sum()) or 1.0
+                dark = dark + 1 if float(hist[0][0]) / total * 100 > limit else 0
+                if frames == 3 or (dark >= 15 and tries < 3):
+                    if frames != 3:
+                        tries += 1
+                    dark = 0
+                    self.light_on()
                 info = {'fps': round(len(times) / 2)}
                 if self.analyze:
                     info.update(self.analyze(frame, gray))
@@ -954,12 +974,34 @@ class Window(Adw.ApplicationWindow):
         col.append(label('Zum Beispiel „Mit Brille“ oder „Unterwegs“', 'small', margin_top=10))
         root.set_child(col)
         btn = button('Aufnahme starten', 'main')
-        start = lambda *_: self.show_capture(entry.get_text().strip() or 'Gesicht', after or self.show_faces, back)
+
+        start = lambda *_: self.with_auth(btn, lambda: self.show_capture(entry.get_text().strip() or 'Gesicht',
+                                                                          after or self.show_faces, back))
         btn.connect('clicked', start)
         entry.connect('activate', start)
         root.add_overlay(self.button_row([btn]))
         self.show('name', root, back=back)
         GLib.idle_add(lambda: (entry.grab_focus(), entry.set_position(-1), False)[2])
+
+    def with_auth(self, btn, fn):
+        """Erst Passwort (bzw. Finger), dann Kamera. Die Freigabe gilt danach auch fürs Speichern."""
+        if TEST:
+            return fn()
+        self.stop_camera()  # Kamera frei, falls die Abfrage das Gesicht nutzt
+        btn.set_sensitive(False)
+
+        def work():
+            code, out = helper('auth')
+            GLib.idle_add(done, code, out)
+
+        def done(code, out):
+            btn.set_sensitive(True)
+            if code == 0:
+                fn()
+            else:
+                self.failed(code, out)
+            return False
+        threading.Thread(target=work, daemon=True).start()
 
     # ---------- 5 · Aufnahme
     def show_capture(self, name, after, cancel):
@@ -1259,7 +1301,8 @@ class Window(Adw.ApplicationWindow):
             circle.progress = 3.0
             btn = button('Aufnahme starten', 'main')
             page = self.page_with_circle(circle, 'Jetzt dein Gesicht', ['Fünf kurze Kopfhaltungen, etwa eine Armlänge entfernt', 'Schritt 4 von 5'], [btn])
-            btn.connect('clicked', lambda *_: self.show_capture('Mein Gesicht', lambda: self.setup_step(5), lambda: self.setup_step(4)))
+            btn.connect('clicked', lambda *_: self.with_auth(btn, lambda: self.show_capture(
+                'Mein Gesicht', lambda: self.setup_step(5), lambda: self.setup_step(4))))
             self.show('setup4', page)
             if not TEST:
                 self.camera = Camera(lambda g, info: (circle.set_frame(g), False)[1] if g is not None else False)
