@@ -1185,6 +1185,20 @@ def chk_cmd(*cmds):
     return lambda: 'ok' if any(has(c) or os.path.exists(os.path.join(HOME, '.local/bin', c)) for c in cmds) else 'offen'
 
 
+def chk_steam():
+    base = chk_app('com.valvesoftware.Steam', ('steam',))()
+    if base == 'ok' and not rpm_ok('steam-devices'):
+        return 'update'  # Steam da, aber Controller-Regeln fehlen (Steam meldet das beim Start)
+    return base
+
+
+def steam_jobs():
+    jobs = [] if rpm_ok('steam-devices') else [Job('root', 'Regeln für Controller werden installiert', ['dnf-install', 'steam-devices'])]
+    if chk_app('com.valvesoftware.Steam', ('steam',))() != 'ok':
+        jobs += flatpak_job('com.valvesoftware.Steam', 'Steam')
+    return jobs
+
+
 def chk_app(flatpak=None, rpms=(), cmds=()):
     def c():
         if flatpak and flatpak_ok(flatpak):
@@ -1542,8 +1556,8 @@ def build_steps():
              open_cmd=['feder-tresor']))
     add(Step('proton', A, 'Proton Mail', 'L', 'E-Mail-App von Proton.', chk_app('me.proton.Mail', ('proton-mail',)),
              lambda: flatpak_job('me.proton.Mail', 'Proton Mail'), open_cmd=open_flatpak('me.proton.Mail')))
-    add(Step('steam', A, 'Steam', 'L', 'Spiele.', chk_app('com.valvesoftware.Steam', ('steam',)),
-             lambda: flatpak_job('com.valvesoftware.Steam', 'Steam'), open_cmd=open_flatpak('com.valvesoftware.Steam')))
+    add(Step('steam', A, 'Steam', 'L', 'Spiele. Dazu kommen die Regeln für Controller (steam-devices).', chk_steam,
+             steam_jobs, open_cmd=open_flatpak('com.valvesoftware.Steam')))
     add(Step('chiaki', A, 'chiaki-ng', 'L', 'PS5 Remote Play: deine PS5 übers Netzwerk am Rechner spielen, nur wenn du es brauchst.',
              chk_app('io.github.streetpea.Chiaki4deck'), lambda: flatpak_job('io.github.streetpea.Chiaki4deck', 'chiaki-ng'),
              open_cmd=open_flatpak('io.github.streetpea.Chiaki4deck'), optional=True))
