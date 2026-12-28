@@ -1,0 +1,1363 @@
+#!/usr/bin/python3
+# FaceID: Oberfläche für Howdy (Gesichtserkennung) (Fedora, GNOME).
+# Läuft lokal, ohne Internet. Systemänderungen nur über den Helfer per pkexec.
+# Design: „FaceID-Entwurf-3“ und „FaceID: Bauanleitung fürs Design“ (hell, eine Spalte, ruhig).
+import warnings
+warnings.filterwarnings('ignore', category=DeprecationWarning)
+import gi, os, re, sys, json, glob, math, time, shutil, threading, subprocess, configparser, datetime
+gi.require_version('Gtk', '4.0')
+gi.require_version('Adw', '1')
+gi.require_version('GdkPixbuf', '2.0')
+from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
+import cairo
+
+APP_ID = 'io.github.lianehpixel.FaceID'
+VERSION = '1.1.0'
+HELPER = '/usr/libexec/faceid-helper'
+HOME = os.path.expanduser('~')
+USER = os.environ.get('USER') or os.path.basename(HOME)
+CONF_DIR = os.path.join(HOME, '.config', 'faceid')
+CACHE_DIR = os.path.join(HOME, '.cache', 'faceid')
+DONE_FILE = os.path.join(CONF_DIR, 'eingerichtet')
+CAMERA_LINK = '/dev/ir-kamera'
+EMITTER = '/usr/local/bin/linux-enable-ir-emitter'
+EMITTER_CONF = '/etc/linux-enable-ir-emitter.toml'
+TEST = os.environ.get('FACEID_TEST', '')  # nur für Bildschirmfotos: zeigt eine Ansicht mit Beispielwerten
+
+PAM = [  # (Dienst, Titel, Untertitel, Symbol, Farbe)
+    ('gdm-password', 'Sperrbildschirm', 'Und Anmeldung', 'lock', 'petrol'),
+    ('polkit-1', 'Admin-Abfragen', 'Zum Beispiel Bitwarden', 'shield', 'green'),
+    ('sudo', 'sudo', 'Im Terminal', 'term', 'ocher'),
+]
+STRENGE = [('Locker', 4.2, 'Erkennt dich schneller, auch bei schlechtem Winkel'),
+           ('Mittel', 3.5, 'Guter Mittelweg für jeden Tag'),
+           ('Streng', 2.8, 'Am sichersten, braucht manchmal einen zweiten Blick')]
+POSES = ['Geradeaus', 'Kopf leicht nach links', 'Kopf leicht nach rechts', 'Kinn etwas runter', 'Noch einmal geradeaus']
+MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
+
+# ---------------------------------------------------------------- Farben (Bauanleitung)
+BG = (0xF7, 0xF9, 0xF8)
+COL = {'petrol': '#1B8C91', 'green': '#23916A', 'ocher': '#B07D1A', 'rasp': '#BE425F', 'grey': '#8A9898', 'text': '#1F2B2D'}
+BLOBS = [  # unten zuerst: Himbeere, Ocker, Grün, Petrol (oben)
+    ((214, 78, 112), .72, 560, 540, 1.00, 0.00),
+    ((206, 160, 72), .60, 440, 380, 0.68, -0.08),
+    ((44, 170, 122), .72, 460, 400, 0.36, -0.06),
+    ((20, 140, 146), .85, 560, 560, 0.00, 0.00),
+]
+FADE = [(0, 1), (.25, .84), (.5, .5), (.75, .16), (1, 0)]
+RING = [(0, (0x1B / 255, 0x8C / 255, 0x91 / 255)), (.55, (0x23 / 255, 0x91 / 255, 0x6A / 255)), (1, (0xB0 / 255, 0x7D / 255, 0x1A / 255))]
+
+CSS = b'''
+window.faceid { background: none; color: #1F2B2D; font-family: Inter, "Adwaita Sans", sans-serif; }
+.frame { border-radius: 22px; background-color: #F7F9F8; }
+.frame stack, .frame scrolledwindow, .frame viewport { background: none; }
+.appname { font-size: 15px; font-weight: 600; color: #1F2B2D; }
+button.flat-icon { background: none; box-shadow: none; border: none; min-width: 34px; min-height: 34px; padding: 0; border-radius: 999px; }
+button.flat-icon:hover { background-color: rgba(31,43,45,.07); }
+.h1 { font-size: 30px; font-weight: 650; letter-spacing: -0.6px; color: #1F2B2D; }
+.lead { font-size: 15px; color: #46575A; }
+.fname { font-size: 17px; font-weight: 600; color: #1F2B2D; }
+.rowname { font-size: 17px; font-weight: 500; color: #1F2B2D; }
+.small { font-size: 14px; font-weight: 400; color: #5D6D6E; }
+.small.strong { font-weight: 600; color: #1F2B2D; }
+.value { font-size: 17px; font-weight: 600; color: #1F2B2D; }
+.bignum { font-size: 112px; font-weight: 700; color: #1F2B2D; }
+button.tile { background: none; box-shadow: none; border: none; border-radius: 22px; padding: 12px 0 10px; }
+button.tile:hover { background-color: rgba(31,43,45,.045); }
+button.main, button.second { min-height: 52px; border-radius: 999px; font-size: 16px; font-weight: 600; box-shadow: none; border: none; padding: 0 20px; }
+button.main { background: #17777C; color: #FFFFFF; }
+button.main:hover { background: #136a6e; }
+button.main:disabled { background: rgba(23,119,124,.45); color: #FFFFFF; }
+button.second { background: rgba(31,43,45,.13); color: #1F2B2D; }
+button.second:hover { background: rgba(31,43,45,.18); }
+switch { min-width: 46px; min-height: 27px; padding: 0; border: none; border-radius: 999px; background: #CFD8D7; box-shadow: none; outline: none; }
+switch:checked { background: #1F8F94; }
+switch > slider { min-width: 21px; min-height: 21px; margin: 3px; border-radius: 999px; background: #FFFFFF; border: none; box-shadow: none; }
+switch > image { color: transparent; }
+entry.name { background: none; border: none; box-shadow: none; outline: none; border-radius: 0; border-bottom: 2px solid #1B8C91;
+  font-size: 18px; color: #1F2B2D; padding: 6px 0; min-height: 30px; caret-color: #1B8C91; }
+entry.name > text { font-size: 18px; }
+alertdialog button.destructive-action { color: #BE425F; background: rgba(190,66,95,.12); }
+alertdialog button.destructive-action:hover { background: rgba(190,66,95,.18); }
+'''
+
+
+# ---------------------------------------------------------------- System lesen
+def run(cmd, timeout=60, inp=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, input=inp)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except Exception as e:
+        return 1, str(e)
+
+
+def helper(*args, timeout=900):
+    return run(['pkexec', HELPER, *args], timeout=timeout)
+
+
+def howdy_installed():
+    return bool(shutil.which('howdy'))
+
+
+def config_path():
+    for c in ('/etc/howdy/config.ini', '/usr/lib64/security/howdy/config.ini', '/usr/lib/security/howdy/config.ini'):
+        if os.path.exists(c):
+            return c
+    return None
+
+
+def read_config():
+    cp = configparser.ConfigParser(inline_comment_prefixes=('#', ';'), strict=False, interpolation=None)
+    c = config_path()
+    if c:
+        try:
+            cp.read(c)
+        except Exception:
+            pass
+
+    def get(sec, key, default):
+        try:
+            return cp.get(sec, key)
+        except Exception:
+            return default
+    return {
+        'certainty': float(get('video', 'certainty', '3.5') or 3.5),
+        'dark_threshold': float(get('video', 'dark_threshold', '60') or 60),
+        'device_path': get('video', 'device_path', CAMERA_LINK),
+        'abort_if_lid_closed': get('core', 'abort_if_lid_closed', 'true').strip().lower() == 'true',
+    }
+
+
+def strenge_index(cert):
+    return min(range(3), key=lambda i: abs(STRENGE[i][1] - cert))
+
+
+def pam_state(service):
+    """True, wenn in /etc/pam.d/<dienst> eine aktive Howdy-Zeile steht."""
+    try:
+        for l in open('/etc/pam.d/' + service):
+            s = l.strip()
+            if s.startswith('auth') and 'howdy' in s:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def model_paths():
+    return [os.path.join(d, USER + '.dat') for d in ('/etc/howdy/models', '/usr/lib64/security/howdy/models',
+                                                     '/usr/lib/security/howdy/models', '/var/lib/howdy/models')]
+
+
+def read_models(full=False):
+    """Gespeicherte Gesichter. None = Datei nicht lesbar (dann fragt die App den Helfer)."""
+    for pth in model_paths():
+        if os.path.exists(pth):
+            try:
+                data = json.load(open(pth))
+            except PermissionError:
+                return None
+            except Exception:
+                return []
+            return data if full else [{'id': m.get('id'), 'label': m.get('label', ''), 'time': m.get('time', 0)} for m in data]
+    return []
+
+
+def camera_present():
+    return os.path.exists(CAMERA_LINK)
+
+
+def camera_name():
+    try:
+        dev = os.path.realpath(CAMERA_LINK)
+        n = open(f'/sys/class/video4linux/{os.path.basename(dev)}/name').read().strip()
+        n = re.sub(r'\s*[:(].*$', '', n).strip()
+        return n.replace('NexiGo HelloCam', 'NexiGo HelloCam') or 'IR-Kamera'
+    except Exception:
+        return 'IR-Kamera'
+
+
+def last_recognized():
+    """Uhrzeit der letzten erfolgreichen Gesichtserkennung heute (aus dem Systemprotokoll, falls lesbar)."""
+    code, out = run(['journalctl', '-q', '--since', 'today', '-o', 'short-unix', '--no-pager', '-g', '(?i)howdy'], timeout=6)
+    if code:
+        return None
+    t = None
+    for line in out.splitlines():
+        if re.search(r'(?i)(approved|success|erkannt|identified|authenticated)', line) and not re.search(r'(?i)fail', line):
+            try:
+                t = float(line.split()[0])
+            except Exception:
+                pass
+    return datetime.datetime.fromtimestamp(t).strftime('%H:%M') if t else None
+
+
+def setup_needed():
+    if TEST:
+        return TEST.startswith('setup')
+    if os.path.exists(DONE_FILE):
+        return not howdy_installed()
+    # Schon von Hand eingerichtet (von Hand)? Dann direkt zur Startseite.
+    if howdy_installed() and camera_present() and (read_models() is None or read_models()):
+        os.makedirs(CONF_DIR, exist_ok=True)
+        open(DONE_FILE, 'w').write('von Hand eingerichtet\n')
+        return False
+    return True
+
+
+def date_de(ts):
+    d = datetime.date.fromtimestamp(ts or time.time())
+    return f'{d.day}. {MONTHS[d.month - 1]} {d.year}'
+
+
+def find_dlib_data():
+    names = ('shape_predictor_5_face_landmarks.dat', 'dlib_face_recognition_resnet_model_v1.dat')
+    for d in ('/usr/share/dlib-data', '/usr/share/howdy/dlib-data', '/usr/lib64/security/howdy/dlib-data',
+              '/usr/lib/security/howdy/dlib-data', '/etc/howdy/dlib-data', '/usr/local/share/dlib-data'):
+        if all(os.path.exists(os.path.join(d, n)) for n in names):
+            return d
+    for f in glob.glob('/usr/**/' + names[1], recursive=True):
+        d = os.path.dirname(f)
+        if os.path.exists(os.path.join(d, names[0])):
+            return d
+    return None
+
+
+def find_ir_cameras():
+    """Kandidaten für die IR-Kamera: (gerät, hersteller, produkt, schnittstelle, name)."""
+    out = []
+    for dev in sorted(glob.glob('/sys/class/video4linux/video*')):
+        try:
+            if open(dev + '/index').read().strip() != '0':
+                continue
+            name = open(dev + '/name').read().strip()
+            usb = os.path.realpath(dev + '/device')
+            ifnum = open(usb + '/bInterfaceNumber').read().strip()
+            parent = os.path.dirname(usb)
+            vendor = open(parent + '/idVendor').read().strip()
+            product = open(parent + '/idProduct').read().strip()
+            out.append(('/dev/' + os.path.basename(dev), vendor, product, ifnum, name))
+        except Exception:
+            continue
+    return out
+
+
+# ---------------------------------------------------------------- Kamera und Erkennung
+class Camera:
+    """Liest Bilder der IR-Kamera in einem eigenen Faden und gibt die Kamera beim Schließen sofort frei,
+    damit Howdy sie am Sperrbildschirm oder bei sudo wieder benutzen kann."""
+
+    def __init__(self, on_frame, analyze=None, device=CAMERA_LINK):
+        self.on_frame, self.analyze, self.device = on_frame, analyze, device
+        self.stop_ev = threading.Event()
+        self.thread = threading.Thread(target=self.loop, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.stop_ev.set()
+
+    def loop(self):
+        try:
+            import cv2
+        except ImportError:
+            GLib.idle_add(self.on_frame, None, {'error': 'Baustein python3-opencv fehlt'})
+            return
+        if os.path.exists(EMITTER) and os.path.exists(EMITTER_CONF):
+            code, _ = run([EMITTER, 'run', '--config', EMITTER_CONF], timeout=15)
+            if code:
+                helper('ir-on', timeout=30)
+        cap = None
+        for _ in range(10):  # direkt nach dem Anstecken hält der IR-Licht-Dienst die Kamera ein paar Sekunden
+            cap = cv2.VideoCapture(os.path.realpath(self.device), cv2.CAP_V4L2)
+            if not cap.isOpened():
+                cap = cv2.VideoCapture(os.path.realpath(self.device))
+            if cap.isOpened() or self.stop_ev.is_set():
+                break
+            time.sleep(.5)
+        if not cap.isOpened():
+            GLib.idle_add(self.on_frame, None, {'error': 'Kamera lässt sich nicht öffnen'})
+            return
+        times, fails = [], 0
+        try:
+            while not self.stop_ev.is_set():
+                ok, frame = cap.read()
+                if not ok:
+                    fails += 1
+                    if fails == 5:
+                        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'GREY'))
+                    if fails > 120:
+                        GLib.idle_add(self.on_frame, None, {'error': 'Kamera liefert kein Bild'})
+                        return
+                    time.sleep(.05)
+                    continue
+                fails = 0
+                now = time.time()
+                times = [t for t in times if now - t < 2] + [now]
+                gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                info = {'fps': round(len(times) / 2)}
+                if self.analyze:
+                    info.update(self.analyze(frame, gray))
+                GLib.idle_add(self.on_frame, gray, info)
+        finally:
+            cap.release()
+
+
+class Recognizer:
+    """Gleiche Rechnung wie Howdy: Abstand der Gesichtsmerkmale (×10) gegen die Grenze „certainty“."""
+
+    def __init__(self, models=None):
+        import numpy, cv2
+        import dlib
+        self.np, self.cv2 = numpy, cv2
+        d = find_dlib_data()
+        if not d:
+            raise RuntimeError('Howdys Erkennungsdaten (dlib-data) nicht gefunden')
+        self.detector = dlib.get_frontal_face_detector()
+        self.pose = dlib.shape_predictor(os.path.join(d, 'shape_predictor_5_face_landmarks.dat'))
+        self.encoder = dlib.face_recognition_model_v1(os.path.join(d, 'dlib_face_recognition_resnet_model_v1.dat'))
+        self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        self.encs, self.labels = [], []
+        for m in models or []:
+            for e in m.get('data', []):
+                self.encs.append(e)
+                self.labels.append(m.get('label', ''))
+        self.encs = numpy.array(self.encs) if self.encs else None
+
+    def brightness(self, gray):
+        hist = self.cv2.calcHist([gray], [0], None, [8], [0, 256])
+        total = float(hist.sum()) or 1.0
+        return round(100 - float(hist[0][0]) / total * 100)
+
+    def __call__(self, frame, gray, want_encoding=False):
+        g = self.clahe.apply(gray)
+        info = {'brightness': self.brightness(gray), 'face': None}
+        faces = self.detector(g, 1)
+        if not faces:
+            return info
+        f = max(faces, key=lambda r: r.width() * r.height())
+        h, w = gray.shape[:2]
+        info['face'] = (f.left() / w, f.top() / h, f.right() / w, f.bottom() / h)
+        frac = max(.02, f.width() / w)
+        info['distance'] = int(round(10.7 / frac / 5) * 5)  # grobe Schätzung bei ca. 70° Bildwinkel
+        rgb = self.cv2.cvtColor(frame, self.cv2.COLOR_BGR2RGB) if frame.ndim == 3 else self.cv2.cvtColor(frame, self.cv2.COLOR_GRAY2RGB)
+        enc = self.np.array(self.encoder.compute_face_descriptor(rgb, self.pose(g, f), 1))
+        if want_encoding:
+            info['encoding'] = enc.tolist()
+        if self.encs is not None:
+            d = self.np.linalg.norm(self.encs - enc, axis=1)
+            i = int(self.np.argmin(d))
+            info['match'] = float(d[i]) * 10
+            info['label'] = self.labels[i]
+        return info
+
+
+# ---------------------------------------------------------------- Zeichnen
+def hexrgb(h):
+    h = h.lstrip('#')
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def draw_background(area, cr, w, h, *_):
+    cr.set_source_rgb(*[c / 255 for c in BG])
+    cr.paint()
+    for rgb, a, rx, ry, cx, cy in BLOBS:
+        cr.save()
+        cr.translate(cx * w, cy * h)
+        cr.scale(rx, ry)
+        g = cairo.RadialGradient(0, 0, 0, 0, 0, 1)
+        for off, f in FADE:
+            g.add_color_stop_rgba(off, rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, a * f)
+        cr.set_source(g)
+        cr.paint()
+        cr.restore()
+
+
+def ring_source(cx, cy, r):
+    g = cairo.LinearGradient(cx - r, cy + r, cx + r, cy - r)  # unten links Petrol, oben rechts Ocker
+    for off, c in RING:
+        g.add_color_stop_rgb(off, *c)
+    return g
+
+
+def draw_placeholder(cr, cx, cy, r):
+    """Graue Figur (nur Platzhalter, wenn noch kein Kamerabild da ist)."""
+    cr.save()
+    cr.arc(cx, cy, r, 0, 2 * math.pi)
+    cr.clip()
+    g = cairo.RadialGradient(cx, cy - r * .2, 0, cx, cy, r)
+    g.add_color_stop_rgb(0, .23, .27, .27)
+    g.add_color_stop_rgb(1, .11, .14, .14)
+    cr.set_source(g)
+    cr.arc(cx, cy, r, 0, 2 * math.pi)
+    cr.fill()
+    cr.save()
+    cr.translate(cx, cy - r * .2)
+    cr.scale(r * .37, r * .49)
+    hg = cairo.RadialGradient(0, -.3, 0, 0, 0, 1.05)
+    hg.add_color_stop_rgba(0, .74, .77, .77, 1)
+    hg.add_color_stop_rgba(.8, .58, .62, .62, 1)
+    hg.add_color_stop_rgba(1, .58, .62, .62, 0)
+    cr.set_source(hg)
+    cr.arc(0, 0, 1.05, 0, 2 * math.pi)
+    cr.fill()
+    cr.restore()
+    cr.set_source_rgba(.30, .34, .34, 1)
+    cr.rectangle(cx - r * .2, cy + r * .22, r * .4, r * .3)
+    cr.fill()
+    sg = cairo.LinearGradient(0, cy + r * .35, 0, cy + r)
+    sg.add_color_stop_rgb(0, .40, .44, .44)
+    sg.add_color_stop_rgb(1, .26, .30, .30)
+    cr.set_source(sg)
+    cr.save()
+    cr.translate(cx, cy + r * 1.1)
+    cr.scale(r * 1.0, r * .62)
+    cr.arc(0, 0, 1, math.pi, 2 * math.pi)
+    cr.fill()
+    cr.restore()
+    cr.restore()
+
+
+class Circle(Gtk.DrawingArea):
+    """Kamerakreis: weißer Kreis, rundes Bild (oder Symbol/Zahl), außen der Farbring oder Fortschrittsring."""
+
+    def __init__(self, size=240):
+        super().__init__(halign=Gtk.Align.CENTER)
+        self.size = size
+        self.big = size > 260
+        self.set_content_width(size)
+        self.set_content_height(size)
+        self.mode = 'image'  # image | icon | number
+        self.frame = None
+        self.progress = None  # None = voller Farbring, sonst Anzahl fertiger Abschnitte (0–5, auch halbe)
+        self.ring_color = None
+        self.face = None
+        self.icon = None
+        self.number = ''
+        self.set_draw_func(self.draw)
+
+    def set_frame(self, gray):
+        if gray is None:
+            self.frame = None
+        else:
+            import numpy as np
+            h, w = gray.shape[:2]
+            s = min(h, w)
+            sq = gray[(h - s) // 2:(h - s) // 2 + s, (w - s) // 2:(w - s) // 2 + s]
+            sq = np.ascontiguousarray(sq[:, ::-1])  # spiegeln, wie ein Spiegel
+            bgra = np.empty((s, s, 4), dtype=np.uint8)
+            bgra[..., 0] = bgra[..., 1] = bgra[..., 2] = sq
+            bgra[..., 3] = 255
+            self.frame = (cairo.ImageSurface.create_for_data(memoryview(bgra), cairo.FORMAT_RGB24, s, s, s * 4), bgra, s, w, h)
+        self.queue_draw()
+
+    def draw(self, area, cr, w, h, *_):
+        cx, cy = w / 2, h / 2
+        lw = 4 if self.big else 3
+        r_ring = min(w, h) / 2 - lw / 2
+        r_white = r_ring - lw / 2 - 1.5
+        pad = 15 if self.big else 11
+        r_img = r_white - pad
+        # weißer Kreis mit weichem Schatten
+        for i, a in ((10, .018), (6, .028), (3, .04)):
+            cr.set_source_rgba(.12, .17, .18, a)
+            cr.arc(cx, cy + 2, r_white + i * .4, 0, 2 * math.pi)
+            cr.fill()
+        cr.set_source_rgb(1, 1, 1)
+        cr.arc(cx, cy, r_white, 0, 2 * math.pi)
+        cr.fill()
+        # Inhalt
+        if self.mode == 'image':
+            if self.frame:
+                surf, _buf, s, fw, fh = self.frame
+                cr.save()
+                cr.arc(cx, cy, r_img, 0, 2 * math.pi)
+                cr.clip()
+                k = 2 * r_img / s
+                cr.translate(cx - r_img, cy - r_img)
+                cr.scale(k, k)
+                cr.set_source_surface(surf, 0, 0)
+                cr.get_source().set_filter(cairo.FILTER_GOOD)
+                cr.paint()
+                cr.restore()
+            else:
+                draw_placeholder(cr, cx, cy, r_img)
+            if self.face:
+                self.draw_corners(cr, cx, cy, r_img)
+        elif self.mode == 'icon' and self.icon:
+            name, color = self.icon
+            draw_glyph(cr, name, hexrgb(color), cx, cy, 84 if not self.big else 104, 2)
+        elif self.mode == 'number':
+            cr.set_source_rgb(*hexrgb('#1F2B2D'))
+            layout = self.create_pango_layout(self.number)
+            fd = Pango.FontDescription.from_string('Inter Bold 124px' if self.big else 'Inter Bold 96px')
+            layout.set_font_description(fd)
+            tw, th = layout.get_pixel_size()
+            cr.move_to(cx - tw / 2, cy - th / 2)
+            from gi.repository import PangoCairo
+            PangoCairo.show_layout(cr, layout)
+        # Ring
+        cr.new_path()
+        cr.set_line_width(lw)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        if self.progress is None:
+            cr.set_source(ring_source(cx, cy, r_ring) if not self.ring_color else cairo.SolidPattern(*hexrgb(self.ring_color)))
+            cr.arc(cx, cy, r_ring, 0, 2 * math.pi)
+            cr.stroke()
+        else:
+            gap = math.radians(5)
+            seg = 2 * math.pi / 5
+            start0 = -math.pi / 2
+            for i in range(5):
+                a0 = start0 + i * seg + gap / 2
+                a1 = start0 + (i + 1) * seg - gap / 2
+                cr.set_source_rgb(*hexrgb('#DCE3E2'))
+                cr.arc(cx, cy, r_ring, a0, a1)
+                cr.stroke()
+                done = min(1, max(0, self.progress - i))
+                if done > 0:
+                    cr.set_source(ring_source(cx, cy, r_ring))
+                    cr.arc(cx, cy, r_ring, a0, a0 + (a1 - a0) * done)
+                    cr.stroke()
+
+    def draw_corners(self, cr, cx, cy, r):
+        x0, y0, x1, y1 = self.face
+        if self.frame:
+            _s, _b, s, fw, fh = self.frame
+            ox, oy = (fw - s) / 2, (fh - s) / 2
+            # gespiegelt und auf den quadratischen Ausschnitt umgerechnet
+            X0 = 1 - (x1 * fw - ox) / s
+            X1 = 1 - (x0 * fw - ox) / s
+            Y0 = (y0 * fh - oy) / s
+            Y1 = (y1 * fh - oy) / s
+        else:
+            X0, Y0, X1, Y1 = x0, y0, x1, y1
+        m = .08
+        X0, Y0, X1, Y1 = X0 - m, Y0 - m, X1 + m, Y1 + m
+        L = lambda v: cx - r + v * 2 * r
+        T = lambda v: cy - r + v * 2 * r
+        x0p, y0p, x1p, y1p = L(X0), T(Y0), L(X1), T(Y1)
+        k = min(26, (x1p - x0p) * .26)
+        rr = 7
+        cr.set_source_rgb(*hexrgb('#5BCB9F'))
+        cr.set_line_width(2.4)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        for (px, py, sx, sy) in ((x0p, y0p, 1, 1), (x1p, y0p, -1, 1), (x0p, y1p, 1, -1), (x1p, y1p, -1, -1)):
+            cr.move_to(px, py + sy * k)
+            cr.line_to(px, py + sy * rr)
+            cr.curve_to(px, py, px, py, px + sx * rr, py)
+            cr.line_to(px + sx * k, py)
+            cr.stroke()
+
+
+# Linien-Symbole (viewBox 24×24), feine Linien, runde Enden
+GLYPHS = {
+    'lock': '<rect x="5" y="11" width="14" height="10" rx="3"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    'person': '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.2-4 4-6 7.5-6s6.3 2 7.5 6"/>',
+    'sliders': '<path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/>',
+    'shield': '<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.4"/>',
+    'term': '<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M7.5 10l2.5 2.2-2.5 2.2M12.5 15h4"/>',
+    'trash': '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>',
+    'camera': '<path d="M4 8.5a2 2 0 0 1 2-2h2.2L9.8 4h4.4l1.6 2.5H18a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.6" r="3.4"/>',
+    'back': '<path d="M14.5 6l-6 6 6 6"/>',
+    'close': '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+}
+GLYPH_W = {'back': 2.2, 'close': 2.0}
+_tex = {}
+SCALE = 2
+
+
+def svg_pixbuf(name, color, size, width=None):
+    sw = width or GLYPH_W.get(name, 1.6)
+    px = size * SCALE
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="0 0 24 24" fill="none" '
+           f'stroke="{color}" stroke-width="{sw}" stroke-linecap="round" stroke-linejoin="round">{GLYPHS[name]}</svg>')
+    loader = GdkPixbuf.PixbufLoader.new_with_type('svg')
+    loader.write(svg.encode())
+    loader.close()
+    return loader.get_pixbuf()
+
+
+def icon(name, color, size, width=None):
+    color = COL.get(color, color)
+    key = (name, color, size, SCALE, width)
+    if key not in _tex:
+        _tex[key] = Gdk.Texture.new_for_pixbuf(svg_pixbuf(name, color, size, width))
+    img = Gtk.Image.new_from_paintable(_tex[key])
+    img.set_pixel_size(size)
+    return img
+
+
+def draw_glyph(cr, name, rgb, cx, cy, size, width):
+    pb = svg_pixbuf(name, '#%02x%02x%02x' % tuple(int(c * 255) for c in rgb), size, 1.5)
+    cr.save()
+    cr.translate(cx - size / 2, cy - size / 2)
+    cr.scale(1 / SCALE, 1 / SCALE)
+    Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+    cr.paint()
+    cr.restore()
+
+
+def label(text, css=None, xalign=.5, wrap=False, **kw):
+    l = Gtk.Label(label=text, xalign=xalign, **kw)
+    if wrap:
+        l.set_wrap(True)
+        l.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        l.set_justify(Gtk.Justification.CENTER if xalign == .5 else Gtk.Justification.LEFT)
+    for c in (css or '').split():
+        l.add_css_class(c)
+    return l
+
+
+def button(text, css, width=300):
+    b = Gtk.Button(label=text, halign=Gtk.Align.CENTER)
+    b.add_css_class(css)
+    b.set_size_request(width, 52)
+    return b
+
+
+def vbox(spacing=0, **kw):
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing, **kw)
+
+
+class Strenge(Gtk.DrawingArea):
+    """Regler mit drei Stufen: Linie, Punkt in Petrol, Stufen darunter."""
+
+    def __init__(self, idx, on_change):
+        super().__init__()
+        self.idx, self.on_change = idx, on_change
+        self.set_content_width(480)
+        self.set_content_height(58)
+        self.set_draw_func(self.draw)
+        click = Gtk.GestureClick()
+        click.connect('released', lambda g, n, x, y: self.pick(x))
+        self.add_controller(click)
+        drag = Gtk.GestureDrag()
+        drag.connect('drag-end', lambda g, dx, dy: self.pick(g.get_start_point()[1] + dx))
+        self.add_controller(drag)
+        self.set_cursor(Gdk.Cursor.new_from_name('pointer'))
+
+    def xs(self, w):
+        return [12, w / 2, w - 12]
+
+    def pick(self, x):
+        xs = self.xs(self.get_width())
+        i = min(range(3), key=lambda k: abs(xs[k] - x))
+        if i != self.idx:
+            old = self.idx
+            self.idx = i
+            self.queue_draw()
+            self.on_change(i, old)
+
+    def set_idx(self, i):
+        self.idx = i
+        self.queue_draw()
+
+    def draw(self, area, cr, w, h, *_):
+        xs = self.xs(w)
+        y = 14
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_width(3.5)
+        cr.set_source_rgb(*hexrgb('#D7DFDE'))
+        cr.move_to(xs[0], y)
+        cr.line_to(xs[2], y)
+        cr.stroke()
+        g = cairo.LinearGradient(xs[0], 0, xs[2], 0)
+        g.add_color_stop_rgb(0, *hexrgb('#1B8C91'))
+        g.add_color_stop_rgb(1, *hexrgb('#23916A'))
+        cr.set_source(g)
+        cr.move_to(xs[0], y)
+        cr.line_to(xs[self.idx], y)
+        cr.stroke()
+        cr.set_source_rgb(*hexrgb('#1B8C91'))
+        cr.arc(xs[self.idx], y, 10, 0, 2 * math.pi)
+        cr.fill()
+        from gi.repository import PangoCairo
+        for i, (name, *_r) in enumerate(STRENGE):
+            layout = self.create_pango_layout(name)
+            layout.set_font_description(Pango.FontDescription.from_string('Inter ' + ('SemiBold ' if i == self.idx else '') + '13px'))
+            tw, th = layout.get_pixel_size()
+            x = [0, w / 2 - tw / 2, w - tw][i]
+            cr.set_source_rgb(*hexrgb('#1F2B2D' if i == self.idx else '#5D6D6E'))
+            cr.move_to(x, 34)
+            PangoCairo.show_layout(cr, layout)
+
+
+# ---------------------------------------------------------------- Fenster
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title='FaceID', default_width=1000, default_height=720)
+        global SCALE
+        mons = Gdk.Display.get_default().get_monitors()
+        SCALE = max([2] + [mons.get_item(i).get_scale_factor() for i in range(mons.get_n_items())])
+        self.set_size_request(860, 680)
+        self.add_css_class('faceid')
+        self.camera = None
+        self.page = None
+        self.cfg = read_config() if not TEST else {'certainty': 3.5, 'dark_threshold': 60, 'abort_if_lid_closed': False, 'device_path': CAMERA_LINK}
+        self.busy = False
+
+        frame = Gtk.Overlay()
+        frame.add_css_class('frame')
+        frame.set_overflow(Gtk.Overflow.HIDDEN)
+        bg = Gtk.DrawingArea(hexpand=True, vexpand=True)
+        bg.set_draw_func(draw_background)
+        frame.set_child(bg)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=220)
+        frame.add_overlay(self.stack)
+
+        # Kopfzeile: links „FaceID“ (auf Unterseiten mit Zurück-Pfeil), rechts nur das Kreuz
+        head = Gtk.Box(spacing=6, halign=Gtk.Align.START, valign=Gtk.Align.START, margin_top=18, margin_start=31)
+        self.back = Gtk.Button(tooltip_text='Zurück')
+        self.back.set_child(icon('back', 'text', 18))
+        self.back.add_css_class('flat-icon')
+        self.back.connect('clicked', lambda *_: self.go_back())
+        head.append(self.back)
+        self.appname = label('FaceID', 'appname')
+        head.append(self.appname)
+        frame.add_overlay(head)
+        close = Gtk.Button(tooltip_text='Schließen', halign=Gtk.Align.END, valign=Gtk.Align.START, margin_top=18, margin_end=18)
+        close.set_child(icon('close', 'text', 18))
+        close.add_css_class('flat-icon')
+        close.connect('clicked', lambda *_: self.close())
+        frame.add_overlay(close)
+        self.set_content(Gtk.WindowHandle(child=frame))
+        self.connect('close-request', lambda *_: self.stop_camera() or False)
+
+        if TEST:
+            GLib.idle_add(self.test_view)
+        elif setup_needed():
+            self.setup_step(1)
+        else:
+            self.show_home()
+        GLib.timeout_add_seconds(4, self.watch_camera)
+
+    # ---------- Navigation
+    def show(self, name, widget, back=None):
+        self.stop_camera()
+        old = self.stack.get_child_by_name(name)
+        if old:
+            old.set_name('')
+            self.stack.add_named(widget, name + '-neu')
+        else:
+            self.stack.add_named(widget, name)
+        self.stack.set_visible_child(widget)
+        if old:
+            GLib.timeout_add(300, lambda: (self.stack.remove(old), False)[1])
+        self.page = name
+        self.back_target = back
+        self.back.set_visible(back is not None)
+        self.appname.set_margin_start(0 if back else 9)
+        return widget
+
+    def go_back(self):
+        if self.back_target:
+            self.back_target()
+
+    def stop_camera(self):
+        if self.camera:
+            self.camera.close()
+            self.camera = None
+
+    def watch_camera(self):
+        if not TEST and self.page in ('home', 'problem') and not self.busy:
+            if camera_present() != (self.page == 'home'):
+                self.show_home()
+        return True
+
+    # ---------- Grundgerüst einer Ansicht
+    def page_with_circle(self, circle, title, lines, buttons, extra=None, top=64):
+        root = Gtk.Overlay()
+        col = vbox(valign=Gtk.Align.START, halign=Gtk.Align.CENTER, margin_top=top)
+        col.append(circle)
+        t = label(title, 'h1', margin_top=19 if circle.size < 260 else 22)
+        col.append(t)
+        subs = []
+        for i, l in enumerate(lines):
+            s = label(l, 'lead', wrap=True, margin_top=6 if i == 0 else 0)
+            s.set_max_width_chars(60)
+            col.append(s)
+            subs.append(s)
+        if extra:
+            col.append(extra)
+        root.set_child(col)
+        if buttons:
+            root.add_overlay(self.button_row(buttons))
+        root.title, root.subs = t, subs
+        return root
+
+    def page_settings(self, title, rows, buttons=None, lines=()):
+        root = Gtk.Overlay()
+        col = vbox(valign=Gtk.Align.START, halign=Gtk.Align.CENTER, margin_top=108)
+        col.set_size_request(480, -1)
+        col.append(label(title, 'h1'))
+        for i, l in enumerate(lines):
+            col.append(label(l, 'lead', margin_top=6 if i == 0 else 0))
+        body = vbox(spacing=38, margin_top=82)
+        if lines:
+            body.set_margin_top(73)
+        for r in rows:
+            body.append(r)
+        col.append(body)
+        root.set_child(col)
+        if buttons:
+            root.add_overlay(self.button_row(buttons))
+        root.body = body
+        return root
+
+    def button_row(self, buttons):
+        row = Gtk.Box(spacing=14, halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=52)
+        for b in buttons:
+            row.append(b)
+        return row
+
+    def list_row(self, glyph, color, title, sub, right=None):
+        row = Gtk.Box(spacing=20)
+        row.set_size_request(480, -1)
+        ic = icon(glyph, color, 26)
+        ic.set_valign(Gtk.Align.CENTER)
+        row.append(ic)
+        tx = vbox(hexpand=True, valign=Gtk.Align.CENTER, spacing=2)
+        tx.append(label(title, 'rowname', xalign=0))
+        if sub:
+            tx.append(label(sub, 'small', xalign=0))
+        row.append(tx)
+        if right:
+            right.set_valign(Gtk.Align.CENTER)
+            row.append(right)
+        return row
+
+    # ---------- 1 · Startseite / 12 · Kameraproblem
+    def show_home(self):
+        problem = not TEST and not camera_present() or TEST == 'problem'
+        circle = Circle(240)
+        if problem:
+            circle.mode, circle.icon, circle.ring_color = 'icon', ('camera', COL['rasp']), COL['rasp']
+            title, lines = 'Kamera nicht gefunden', ['Fingerabdruck und Passwort', 'funktionieren weiter']
+        else:
+            title = 'Gesicht aktiv' if any(pam_state(s) for s, *_ in PAM) or TEST else 'Gesicht pausiert'
+            lines = ['Kamera bereit, IR-Licht an' if os.path.exists(EMITTER_CONF) or TEST else 'Kamera bereit']
+            t = '13:20' if TEST else last_recognized()
+            if t:
+                lines.append(f'Zuletzt erkannt um {t} Uhr')
+        n_pam = 2 if TEST else sum(pam_state(s) for s, *_ in PAM)
+        models = [1, 2] if TEST else (read_models() or [])
+        level = STRENGE[strenge_index(self.cfg['certainty'])][0]
+        tiles = Gtk.Box(homogeneous=True, halign=Gtk.Align.CENTER)
+        for glyph, color, name, sub, cb in (
+                ('lock', 'petrol', 'Entsperren', f'{n_pam} aktiv', self.show_unlock),
+                ('person', 'green', 'Gesichter', f'{len(models) if models is not None else "?"} gespeichert', self.show_faces),
+                ('sliders', 'ocher', 'Erkennung', level, self.show_recognition)):
+            b = Gtk.Button()
+            b.add_css_class('tile')
+            b.set_size_request(200, -1)
+            box = vbox()
+            box.append(icon(glyph, color, 36))
+            box.append(label(name, 'fname', margin_top=14))
+            box.append(label(sub, 'small', margin_top=3))
+            b.set_child(box)
+            b.connect('clicked', lambda *_x, cb=cb: cb())
+            tiles.append(b)
+        tiles.set_margin_top(47 + (22 if len(lines) == 1 else 0))
+        if problem:
+            btn = button('In Control beheben', 'main')
+            btn.connect('clicked', lambda *_: self.open_control())
+        else:
+            btn = button('Kamera testen', 'main')
+            btn.connect('clicked', lambda *_: self.show_test())
+        page = self.page_with_circle(circle, title, lines, [btn], extra=tiles)
+        self.show('problem' if problem else 'home', page)
+
+    def open_control(self):
+        exe = shutil.which('feder-control') or os.path.join(HOME, '.local', 'bin', 'feder-control')
+        try:
+            subprocess.Popen([exe], start_new_session=True)
+        except Exception:
+            self.toast('Control ist nicht installiert')
+
+    # ---------- 2 · Entsperren
+    def unlock_rows(self):
+        rows = []
+        for svc, title, sub, glyph, color in PAM:
+            sw = Gtk.Switch(active=pam_state(svc) if not TEST else svc != 'sudo')
+            sw.connect('state-set', self.on_pam, svc)
+            rows.append(self.list_row(glyph, color, title, sub, sw))
+        return rows
+
+    def show_unlock(self):
+        self.show('unlock', self.page_settings('Entsperren', self.unlock_rows()), back=self.show_home)
+
+    def on_pam(self, sw, state, svc):
+        if TEST:
+            return False
+
+        def work():
+            code, out = helper('pam', svc, 'on' if state else 'off')
+            GLib.idle_add(done, code, out)
+
+        def done(code, out):
+            sw.set_state(pam_state(svc) if code == 0 else not state)
+            sw.set_active(sw.get_state())
+            self.failed(code, out)
+        threading.Thread(target=work, daemon=True).start()
+        return True  # erst umschalten, wenn es geklappt hat
+
+    # ---------- 3 · Gesichter
+    def show_faces(self):
+        models = TEST and [{'id': 0, 'label': 'Am Schreibtisch', 'time': 1798041600}, {'id': 1, 'label': 'Mit Brille', 'time': 1798041600}] or read_models()
+        if models is None:  # Datei nur für Administratoren lesbar
+            code, out = helper('models-list')
+            try:
+                models = json.loads(out.splitlines()[-1]) if code == 0 else []
+            except Exception:
+                models = []
+        rows = []
+        for m in models:
+            trash = Gtk.Button(tooltip_text='Löschen')
+            trash.set_child(icon('trash', '#5D6D6E', 20))
+            trash.add_css_class('flat-icon')
+            trash.connect('clicked', lambda *_x, m=m: self.confirm_delete(m))
+            rows.append(self.list_row('person', 'green', m['label'] or 'Gesicht', date_de(m.get('time')), trash))
+        if not rows:
+            rows.append(label('Noch kein Gesicht gespeichert', 'lead'))
+        btn = button('Neues Gesicht aufnehmen', 'main')
+        btn.connect('clicked', lambda *_: self.show_name(self.show_faces))
+        self.show('faces', self.page_settings('Gesichter', rows, [btn]), back=self.show_home)
+
+    def confirm_delete(self, m):
+        d = Adw.AlertDialog(heading=f'„{m["label"]}“ löschen?', body='Das Gesicht wird nicht mehr erkannt. Du kannst es jederzeit neu aufnehmen.')
+        d.add_response('cancel', 'Abbrechen')
+        d.add_response('delete', 'Löschen')
+        d.set_response_appearance('delete', Adw.ResponseAppearance.DESTRUCTIVE)
+        d.set_default_response('cancel')
+
+        def resp(_d, r):
+            if r != 'delete' or TEST:
+                return
+
+            def work():
+                code, out = helper('model-remove', str(m['id']))
+                GLib.idle_add(lambda: (self.show_faces(), self.failed(code, out), False)[2])
+            threading.Thread(target=work, daemon=True).start()
+        d.connect('response', resp)
+        d.present(self)
+
+    # ---------- 4 · Name
+    def show_name(self, back, after=None):
+        root = Gtk.Overlay()
+        col = vbox(valign=Gtk.Align.START, halign=Gtk.Align.CENTER, margin_top=108)
+        col.set_size_request(480, -1)
+        col.append(label('Wie soll es heißen?', 'h1'))
+        entry = Gtk.Entry(max_length=24, xalign=.5, margin_top=66)
+        entry.add_css_class('name')
+        entry.set_text('Abends' if TEST else '')
+        col.append(entry)
+        col.append(label('Zum Beispiel „Mit Brille“ oder „Unterwegs“', 'small', margin_top=10))
+        root.set_child(col)
+        btn = button('Aufnahme starten', 'main')
+        start = lambda *_: self.show_capture(entry.get_text().strip() or 'Gesicht', after or self.show_faces, back)
+        btn.connect('clicked', start)
+        entry.connect('activate', start)
+        root.add_overlay(self.button_row([btn]))
+        self.show('name', root, back=back)
+        GLib.idle_add(lambda: (entry.grab_focus(), entry.set_position(-1), False)[2])
+
+    # ---------- 5 · Aufnahme
+    def show_capture(self, name, after, cancel):
+        circle = Circle(318)
+        circle.progress = 0
+        stop = button('Abbrechen', 'second')
+        page = self.page_with_circle(circle, POSES[0], ['1 von 5'], [stop])
+        stop.connect('clicked', lambda *_: cancel())
+        self.show('capture', page)
+        if TEST:
+            circle.progress = 2.0
+            page.title.set_label(POSES[2])
+            page.subs[0].set_label('3 von 5')
+            return
+        st = {'step': 0, 'encs': [], 'good': 0, 'rec': None, 'saving': False}
+        try:
+            st['rec'] = Recognizer()
+        except Exception as e:
+            page.title.set_label('Erkennung nicht bereit')
+            page.subs[0].set_label(str(e))
+            return
+
+        def analyze(frame, gray):
+            if st['step'] >= 5:
+                return {}
+            return st['rec'](frame, gray, want_encoding=True)
+
+        def on_frame(gray, info):
+            if self.page != 'capture':
+                return False
+            if info.get('error'):
+                page.title.set_label('Kamera nicht bereit')
+                page.subs[0].set_label(info['error'])
+                return False
+            circle.set_frame(gray)
+            if st['step'] >= 5:
+                return False
+            if info.get('face') and info.get('brightness', 0) >= 100 - self.cfg['dark_threshold']:
+                st['good'] += 1
+                circle.progress = st['step'] + min(1, st['good'] / 12)
+                if st['good'] >= 12 and 'encoding' in info:  # gut ½ Sekunde ruhig halten
+                    st['encs'].append(info['encoding'])
+                    st['step'] += 1
+                    st['good'] = 0
+                    if st['step'] < 5:
+                        page.title.set_label(POSES[st['step']])
+                        page.subs[0].set_label(f'{st["step"] + 1} von 5')
+                    else:
+                        save()
+            else:
+                st['good'] = max(0, st['good'] - 2)
+                circle.progress = st['step'] + min(1, st['good'] / 12)
+                if info.get('face') is None and info.get('brightness', 100) < 100 - self.cfg['dark_threshold']:
+                    page.subs[0].set_label('Bild zu dunkel, IR-Licht prüfen')
+            circle.queue_draw()
+            return False
+
+        def save():
+            self.stop_camera()
+            page.title.set_label('Wird gespeichert …')
+            page.subs[0].set_label('Gleich fertig')
+            os.makedirs(CACHE_DIR, exist_ok=True)
+            tmp = os.path.join(CACHE_DIR, f'aufnahme-{int(time.time())}.json')
+            with open(tmp, 'w') as f:
+                json.dump({'label': name, 'encodings': st['encs']}, f)
+
+            def work():
+                code, out = helper('model-add', tmp)
+                GLib.idle_add(done, code, out)
+
+            def done(code, out):
+                if code == 0:
+                    after()
+                else:
+                    page.title.set_label('Nicht gespeichert')
+                    page.subs[0].set_label('Passwort abgebrochen oder Fehler. Versuch es noch einmal.')
+                    try:
+                        os.remove(tmp)
+                    except Exception:
+                        pass
+            threading.Thread(target=work, daemon=True).start()
+        self.camera = Camera(on_frame, analyze)
+
+    # ---------- 6 · Kamera testen
+    def show_test(self):
+        if not TEST and not camera_present():
+            return self.show_home()
+        circle = Circle(240)
+        # Übereinstimmung: Balken mit Strich an der Grenze
+        info_box = vbox(margin_top=34)
+        info_box.set_size_request(480, -1)
+        top = Gtk.Box()
+        left = vbox(hexpand=True, spacing=2)
+        left.append(label('Übereinstimmung', 'rowname', xalign=0))
+        cert = self.cfg['certainty']
+        left.append(label(f'Kleiner ist besser, Grenze {cert:.1f}'.replace('.', ','), 'small', xalign=0))
+        top.append(left)
+        match_l = label('–', 'value')
+        match_l.set_valign(Gtk.Align.START)
+        top.append(match_l)
+        info_box.append(top)
+        bar = Gtk.DrawingArea(margin_top=14)
+        bar.set_content_height(8)
+        bar.value = None
+
+        def draw_bar(a, cr, w, h, *_):
+            cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            cr.set_line_width(3)
+            cr.set_source_rgb(*hexrgb('#D5DDDC'))
+            cr.move_to(1.5, h / 2)
+            cr.line_to(w - 1.5, h / 2)
+            cr.stroke()
+            mx = cert * 1.5
+            if bar.value is not None:
+                v = min(1, bar.value / mx)
+                cr.set_source_rgb(*hexrgb('#23916A' if bar.value < cert else '#BE425F'))
+                cr.move_to(1.5, h / 2)
+                cr.line_to(max(1.5, v * w), h / 2)
+                cr.stroke()
+            x = w * (cert / mx)
+            cr.set_source_rgb(*hexrgb('#1F2B2D'))
+            cr.set_line_width(1.6)
+            cr.set_line_cap(cairo.LINE_CAP_BUTT)
+            cr.move_to(x, 0)
+            cr.line_to(x, h)
+            cr.stroke()
+        bar.set_draw_func(draw_bar)
+        info_box.append(bar)
+        pair = Gtk.Box(homogeneous=True, spacing=58, margin_top=26)
+        vals = {}
+        for key, name in (('bright', 'Helligkeit'), ('dist', 'Abstand')):
+            b = Gtk.Box()
+            tx = vbox(hexpand=True, spacing=2)
+            tx.append(label(name, 'rowname', xalign=0))
+            vals[key + '_sub'] = label('–', 'small', xalign=0)
+            tx.append(vals[key + '_sub'])
+            b.append(tx)
+            vals[key] = label('–', 'value')
+            vals[key].set_valign(Gtk.Align.START)
+            b.append(vals[key])
+            pair.append(b)
+        info_box.append(pair)
+        btn = button('Fertig', 'main')
+        btn.connect('clicked', lambda *_: self.show_home())
+        page = self.page_with_circle(circle, 'Suche Gesicht …', ['Schau in die Kamera'], [btn], extra=info_box)
+        self.show('test', page, back=self.show_home)
+        cam = camera_name() if not TEST else 'NexiGo HelloCam'
+
+        def paint(info):
+            if info.get('face'):
+                if info.get('match') is not None and info['match'] < cert:
+                    page.title.set_label('Erkannt')
+                elif info.get('match') is not None:
+                    page.title.set_label('Nicht erkannt')
+                else:
+                    page.title.set_label('Gesicht gesehen')
+            else:
+                page.title.set_label('Suche Gesicht …')
+            who = info.get('label') if info.get('match') is not None and info['match'] < cert else None
+            page.subs[0].set_label(', '.join(x for x in (who, f'{cam} mit {info.get("fps", 0)} Bildern/s') if x))
+            circle.face = info.get('face')
+            if info.get('match') is not None:
+                match_l.set_label(f'{info["match"]:.1f}'.replace('.', ','))
+                bar.value = info['match']
+            bar.queue_draw()
+            br = info.get('brightness')
+            if br is not None:
+                vals['bright'].set_label(f'{br} %')
+                vals['bright_sub'].set_label('Hell genug' if br >= 100 - self.cfg['dark_threshold'] else 'Zu dunkel')
+            d = info.get('distance')
+            if d:
+                vals['dist'].set_label(f'{d} cm')
+                vals['dist_sub'].set_label('Etwas zu nah' if d < 35 else 'Etwas zu weit weg' if d > 90 else 'Genau richtig')
+            circle.queue_draw()
+
+        if TEST:
+            paint({'face': (.3, .2, .7, .62), 'match': 2.1, 'label': 'Am Schreibtisch', 'fps': 30, 'brightness': 62, 'distance': 55})
+            return
+        try:
+            models = read_models(full=True)
+            if models is None:
+                models = []
+            rec = Recognizer(models)
+        except Exception as e:
+            page.title.set_label('Erkennung nicht bereit')
+            page.subs[0].set_label(str(e))
+            rec = None
+
+        def on_frame(gray, info):
+            if self.page != 'test':
+                return False
+            if info.get('error'):
+                page.title.set_label('Kamera nicht bereit')
+                page.subs[0].set_label(info['error'])
+                return False
+            circle.set_frame(gray)
+            if rec:
+                paint(info)
+            return False
+        state = {'n': 0}
+
+        def analyze(frame, gray):
+            state['n'] += 1  # jedes zweite Bild auswerten, damit es flüssig bleibt
+            if state['n'] % 2:
+                return state.get('last', {})
+            state['last'] = rec(frame, gray) if rec else {}
+            return state['last']
+        self.camera = Camera(on_frame, analyze)
+
+    # ---------- 7 · Erkennung
+    def show_recognition(self):
+        idx = strenge_index(self.cfg['certainty'])
+        block = vbox()
+        block.set_size_request(480, -1)
+        block.append(label('Strenge', 'rowname', xalign=0))
+        expl = label(STRENGE[idx][2], 'small', xalign=0, margin_top=2)
+        block.append(expl)
+        slider = Strenge(idx, None)
+        slider.set_margin_top(16)
+
+        def changed(i, old):
+            expl.set_label(STRENGE[i][2])
+            if TEST:
+                return
+
+            def work():
+                code, out = helper('config', 'certainty', str(STRENGE[i][1]))
+                GLib.idle_add(done, code)
+
+            def done(code):
+                if code == 0:
+                    self.cfg['certainty'] = STRENGE[i][1]
+                else:
+                    slider.set_idx(old)
+                    expl.set_label(STRENGE[old][2])
+                    self.failed(code)
+            threading.Thread(target=work, daemon=True).start()
+        slider.on_change = changed
+        block.append(slider)
+        sw = Gtk.Switch(active=not self.cfg['abort_if_lid_closed'])
+
+        def on_lid(s, state):
+            if TEST:
+                return False
+
+            def work():
+                code, _ = helper('config', 'abort_if_lid_closed', 'false' if state else 'true')
+                GLib.idle_add(done, code)
+
+            def done(code):
+                if code == 0:
+                    self.cfg['abort_if_lid_closed'] = not state
+                s.set_state(state if code == 0 else not state)
+                s.set_active(s.get_state())
+                self.failed(code)
+            threading.Thread(target=work, daemon=True).start()
+            return True
+        sw.connect('state-set', on_lid)
+        lid = Gtk.Box(spacing=20, margin_top=18)
+        tx = vbox(hexpand=True, spacing=2)
+        tx.append(label('Auch bei zugeklapptem Laptop', 'rowname', xalign=0))
+        tx.append(label('Für die Kamera am Monitor', 'small', xalign=0))
+        lid.append(tx)
+        sw.set_valign(Gtk.Align.CENTER)
+        lid.append(sw)
+        page = self.page_settings('Erkennung', [block, lid])
+        self.show('recognition', page, back=self.show_home)
+
+    # ---------- 8–11 · Ersteinrichtung
+    def setup_step(self, n):
+        self.busy = True
+        if n in (1, 2):
+            circle = Circle(318)
+            circle.mode, circle.number, circle.progress = 'number', str(n), n - .5
+            title = 'Howdy wird installiert' if n == 1 else 'Kamera wird gesucht'
+            lines = ['Schritt 1 von 5'] if n == 1 else ['Howdy ist installiert', 'Schritt 2 von 5']
+            stop = button('Abbrechen', 'second')
+            stop.connect('clicked', lambda *_: self.close())
+            page = self.page_with_circle(circle, title, lines, [stop])
+            self.show(f'setup{n}', page)
+            if not TEST:
+                threading.Thread(target=self.setup_work, args=(n, page), daemon=True).start()
+        elif n == 3:
+            circle = Circle(318)
+            circle.progress = 2.0
+            no = button('Nein, weiter probieren', 'second', 236)
+            yes = button('Ja, hell', 'main', 236)
+            page = self.page_with_circle(circle, 'Ist das Bild hell?', ['Schritt 3 von 5'], [no, yes])
+            self.show('setup3', page)
+            yes.connect('clicked', lambda *_: self.setup_step(4))
+            no.connect('clicked', lambda *_: self.ir_search(page))
+            if not TEST:
+                self.camera = Camera(lambda g, info: (circle.set_frame(g) if g is not None else
+                                                      page.subs[0].set_label(info.get('error', '')), False)[1])
+        elif n == 4:
+            circle = Circle(318)
+            circle.progress = 3.0
+            btn = button('Aufnahme starten', 'main')
+            page = self.page_with_circle(circle, 'Jetzt dein Gesicht', ['Fünf kurze Kopfhaltungen, etwa eine Armlänge entfernt', 'Schritt 4 von 5'], [btn])
+            btn.connect('clicked', lambda *_: self.show_capture('Mein Gesicht', lambda: self.setup_step(5), lambda: self.setup_step(4)))
+            self.show('setup4', page)
+            if not TEST:
+                self.camera = Camera(lambda g, info: (circle.set_frame(g), False)[1] if g is not None else False)
+        elif n == 5:
+            btn = button('Einrichtung abschließen', 'main')
+            page = self.page_settings('Was soll dein Gesicht entsperren?', self.unlock_rows(), [btn],
+                                      lines=['Fingerabdruck und Passwort gehen immer weiter', 'Schritt 5 von 5'])
+            btn.connect('clicked', lambda *_: self.finish_setup())
+            self.show('setup5', page)
+
+    def finish_setup(self):
+        os.makedirs(CONF_DIR, exist_ok=True)
+        open(DONE_FILE, 'w').write(time.strftime('%Y-%m-%d %H:%M') + '\n')
+        self.busy = False
+        self.show_home()
+
+    def setup_work(self, n, page):
+        def say(t, l=None):
+            GLib.idle_add(lambda: (page.title.set_label(t), l and page.subs[0].set_label(l), False)[2])
+        if n == 1:
+            if not howdy_installed():
+                code, out = helper('install-howdy', timeout=1800)
+                if code or not howdy_installed():
+                    return say('Installation hat nicht geklappt', 'Internet prüfen und FaceID neu starten')
+            return GLib.idle_add(lambda: (self.setup_step(2), False)[1])
+        if n == 2:
+            if not camera_present():
+                cams = find_ir_cameras()
+                ir = [c for c in cams if re.search(r'(?i)\bir\b|infra', c[4])] or [c for c in cams if c[3] != '00'] or cams
+                if not ir:
+                    return say('Keine Kamera gefunden', 'Kamera anstecken und FaceID neu starten')
+                dev, vendor, product, ifnum, name = ir[0]
+                code, out = helper('camera-rule', vendor, product, ifnum)
+                time.sleep(1.5)
+                if code or not camera_present():
+                    return say('Kamera nicht eingerichtet', out.splitlines()[-1] if out else '')
+            if read_config()['device_path'] != CAMERA_LINK:
+                helper('config', 'device_path', CAMERA_LINK)
+            return GLib.idle_add(lambda: (self.setup_step(3), False)[1])
+
+    def ir_search(self, page):
+        """Die eigentliche Suche nach der IR-Einstellung macht linux-enable-ir-emitter im Terminal."""
+        self.stop_camera()
+        term = next((t for t in ('ptyxis', 'kgx', 'gnome-terminal') if shutil.which(t)), None)
+        inner = ('echo "Die Kamera probiert jetzt verschiedene Einstellungen. Beantworte die Fragen im Terminal."; '
+                 f'sudo {EMITTER} configure && pkexec {HELPER} ir-store; echo; read -p "Fertig. Enter schließt das Fenster." x')
+        if not term or not os.path.exists(EMITTER):
+            page.subs[0].set_label('linux-enable-ir-emitter fehlt, bitte zuerst installieren')
+            return
+        cmd = {'ptyxis': ['ptyxis', '--new-window', '--', 'bash', '-c', inner],
+               'kgx': ['kgx', '--', 'bash', '-c', inner]}.get(term, ['gnome-terminal', '--wait', '--', 'bash', '-c', inner])
+        page.subs[0].set_label('Läuft im Terminal …')
+
+        def work():
+            subprocess.run(cmd)
+            GLib.idle_add(lambda: (self.setup_step(3), False)[1])
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---------- Kleinigkeiten
+    def failed(self, code, out=''):
+        """Fehler melden. Passwortabfrage abgebrochen (126/127): still zurückspringen."""
+        if code and code not in (126, 127):
+            last = out.strip().splitlines()[-1] if out and out.strip() else ''
+            self.toast('Hat nicht geklappt' + (f': {last}' if last else ''))
+
+    def toast(self, text):
+        d = Adw.AlertDialog(heading=text)
+        d.add_response('ok', 'OK')
+        d.present(self)
+
+    def test_view(self):
+        v = TEST
+        {'start': self.show_home, 'problem': self.show_home, 'entsperren': self.show_unlock, 'gesichter': self.show_faces,
+         'name': lambda: self.show_name(self.show_faces), 'aufnahme': lambda: self.show_capture('Abends', self.show_faces, self.show_faces),
+         'test': self.show_test, 'erkennung': self.show_recognition,
+         'setup2': lambda: self.setup_step(2), 'setup3': lambda: self.setup_step(3),
+         'setup4': lambda: self.setup_step(4), 'setup5': lambda: self.setup_step(5)}.get(v, self.show_home)()
+        return False
+
+
+class App(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS, len(CSS))
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+
+    def do_activate(self):
+        win = self.get_active_window() or Window(self)
+        win.present()
+
+
+if __name__ == '__main__':
+    if '--version' in sys.argv:
+        print('FaceID', VERSION)
+        sys.exit(0)
+    sys.exit(App().run([a for a in sys.argv if a != '--version']))

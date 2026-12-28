@@ -21,4 +21,4 @@ Entfernen geht jeweils mit `--entfernen`.
 **Neue Datei in dist?** Danach `./versionen-aktualisieren.sh` ausführen und `dist/versionen.json` mit committen. Control liest diese Liste (ohne GitHub-API-Limit).
 
 
-Quelltext von Assistant, Printer, Capture, Editor und den mitgelieferten Mauszeigern liegt in **quelltext/** (Herkunft und Lizenz: `quelltext/mauszeiger/HERKUNFT.md`).
+Quelltext von Assistant, Printer, Capture, Editor, FaceID und den mitgelieferten Mauszeigern liegt in **quelltext/** (Herkunft und Lizenz: `quelltext/mauszeiger/HERKUNFT.md`).

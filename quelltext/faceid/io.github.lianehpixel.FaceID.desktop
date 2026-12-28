@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FaceID
+Comment=Gesichtserkennung einstellen und testen
+Exec=@BIN@
+Icon=io.github.lianehpixel.FaceID
+Categories=System;Settings;
+Keywords=Howdy;Gesicht;Kamera;Entsperren;Face;
+StartupNotify=true

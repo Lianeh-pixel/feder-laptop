@@ -1,0 +1,12 @@
+[Unit]
+Description=FaceID: IR-Licht der Kamera einschalten
+After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/faceid-ir-licht
+Environment=HOME=/root
+TimeoutStartSec=90
+
+[Install]
+WantedBy=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target

@@ -1,0 +1,2 @@
+# FaceID: IR-Licht einschalten, sobald die Kamera mit dem Namen /dev/ir-kamera da ist (Anstecken, Systemstart)
+ACTION=="add", SUBSYSTEM=="video4linux", SYMLINK=="ir-kamera", TAG+="systemd", ENV{SYSTEMD_WANTS}+="faceid-ir-licht.service"

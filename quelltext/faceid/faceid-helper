@@ -1,0 +1,268 @@
+#!/usr/bin/python3
+# FaceID: Aufgaben, die Administratorrechte brauchen. Wird nur über pkexec aufgerufen.
+# Jede Aufgabe ist fest vorgegeben, Eingaben werden streng geprüft.
+import os, re, sys, json, glob, pwd, shutil, subprocess, time
+
+ROOT = os.environ.get('FACEID_TEST_ROOT', '')  # nur für Tests: alles unter einem Testordner
+PAM_SERVICES = ('gdm-password', 'polkit-1', 'sudo')
+MARK = '#faceid-aus# '
+EMITTER = '/usr/local/bin/linux-enable-ir-emitter'
+EMITTER_CONF = '/etc/linux-enable-ir-emitter.toml'
+BACKUP_DIR = '/root/faceid-sicherung'
+RULE_FILE = '/etc/udev/rules.d/70-faceid-kamera.rules'
+COPR = 'alvarogarinf/howdy'
+
+
+def p(path):
+    return ROOT + path
+
+
+def fail(msg, code=2):
+    print(msg)
+    sys.exit(code)
+
+
+def user():
+    uid = os.environ.get('PKEXEC_UID')
+    if uid is None:
+        if ROOT and os.environ.get('FACEID_TEST_USER'):
+            return os.environ['FACEID_TEST_USER'], ROOT + '/home/' + os.environ['FACEID_TEST_USER']
+        fail('Bitte über pkexec starten.')
+    pw = pwd.getpwuid(int(uid))
+    return pw.pw_name, pw.pw_dir
+
+
+def backup(path):
+    if not os.path.exists(path):
+        return
+    d = p(BACKUP_DIR)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    name = path.replace(ROOT, '', 1).strip('/').replace('/', '_')
+    shutil.copy2(path, os.path.join(d, f'{name}.{time.strftime("%Y%m%d-%H%M%S")}'))
+
+
+def write_atomic(path, text, mode=0o644):
+    tmp = path + '.faceid-neu'
+    with open(tmp, 'w') as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def howdy_config():
+    for c in ('/etc/howdy/config.ini', '/usr/lib64/security/howdy/config.ini', '/usr/lib/security/howdy/config.ini'):
+        if os.path.exists(p(c)):
+            return p(c)
+    return None
+
+
+def model_file(name):
+    for d in ('/etc/howdy/models', '/usr/lib64/security/howdy/models', '/usr/lib/security/howdy/models', '/var/lib/howdy/models'):
+        if os.path.isdir(p(d)):
+            return os.path.join(p(d), name + '.dat')
+    cfg = howdy_config()
+    if cfg:
+        return os.path.join(os.path.dirname(cfg), 'models', name + '.dat')
+    fail('Howdy ist nicht installiert.')
+
+
+def load_models(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return []
+
+
+# ------------------------------------------------------------ PAM
+def pam_line_kind(line):
+    s = line.strip()
+    if s.startswith(MARK.strip()):
+        s = s[len(MARK.strip()):].strip()
+    if s.startswith('#') or not s.startswith('auth'):
+        return None
+    if 'howdy' in s:
+        return 'howdy'
+    if 'linux-enable-ir-emitter' in s:
+        return 'emitter'
+    return None
+
+
+def pam_set(service, on):
+    if service not in PAM_SERVICES:
+        fail('Unbekannter Dienst')
+    path = p('/etc/pam.d/' + service)
+    if not os.path.exists(path):
+        fail(f'{path} fehlt')
+    lines = open(path).read().splitlines()
+    out, found = [], False
+    for l in lines:
+        kind = pam_line_kind(l)
+        if kind:
+            found = True
+            bare = l[len(MARK):] if l.startswith(MARK) else l
+            out.append(bare if on else MARK + bare)
+        else:
+            out.append(l)
+    if on and not found:
+        # Howdy-Zeilen vor die erste auth-Zeile setzen
+        ins = []
+        if os.path.exists(p(EMITTER)) and os.path.exists(p(EMITTER_CONF)):
+            ins.append(f'auth       optional     pam_exec.so {EMITTER} run --config {EMITTER_CONF}')
+        mod = 'pam_howdy.so'
+        if not glob.glob(p('/usr/lib*/security/pam_howdy.so')) and glob.glob(p('/usr/lib*/security/howdy/pam.py')):
+            mod = 'pam_python.so ' + glob.glob(p('/usr/lib*/security/howdy/pam.py'))[0].replace(ROOT, '', 1)
+        ins.append(f'auth       sufficient   {mod}')
+        idx = next((i for i, l in enumerate(out) if l.strip().startswith('auth')), len(out))
+        out[idx:idx] = ins
+    backup(path)
+    write_atomic(path, '\n'.join(out) + '\n')
+    print('an' if on else 'aus')
+
+
+# ------------------------------------------------------------ Howdy-Einstellungen
+CONFIG_KEYS = {
+    'certainty': lambda v: re.fullmatch(r'\d(\.\d)?', v) and 1.0 <= float(v) <= 6.0,
+    'abort_if_lid_closed': lambda v: v in ('true', 'false'),
+    'device_path': lambda v: v == '/dev/ir-kamera',
+}
+
+
+def set_config(key, value):
+    if key not in CONFIG_KEYS or not CONFIG_KEYS[key](value):
+        fail('Unerlaubte Einstellung')
+    cfg = howdy_config()
+    if not cfg:
+        fail('Howdy-Einstellungen nicht gefunden')
+    text = open(cfg).read()
+    new, n = re.subn(rf'(?m)^(\s*{key}\s*=).*$', rf'\g<1> {value}', text, count=1)
+    if n == 0:
+        fail(f'{key} nicht in {cfg} gefunden')
+    backup(cfg)
+    write_atomic(cfg, new)
+    print(f'{key} = {value}')
+
+
+# ------------------------------------------------------------ Gesichter
+def models_list():
+    name, _ = user()
+    out = [{'id': m.get('id'), 'label': m.get('label', ''), 'time': m.get('time', 0)} for m in load_models(model_file(name))]
+    print(json.dumps(out))
+
+
+def model_add(src):
+    name, home = user()
+    cache = os.path.realpath(os.path.join(home, '.cache', 'faceid'))
+    src = os.path.realpath(src)
+    if not src.startswith(cache + '/') or not src.endswith('.json'):
+        fail('Unerlaubter Pfad')
+    data = json.load(open(src))
+    label = str(data.get('label', '')).strip()[:24] or 'Gesicht'
+    encs = data.get('encodings', [])
+    if not (1 <= len(encs) <= 10) or any(len(e) != 128 or not all(isinstance(x, (int, float)) for x in e) for e in encs):
+        fail('Ungültige Aufnahme')
+    path = model_file(name)
+    models = load_models(path)
+    new_id = max([m.get('id', 0) for m in models] + [-1]) + 1
+    models.append({'time': int(time.time()), 'label': label, 'id': new_id, 'data': [[float(x) for x in e] for e in encs]})
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    backup(path)
+    write_atomic(path, json.dumps(models), 0o644)
+    os.remove(src)
+    print(new_id)
+
+
+def model_remove(mid):
+    if not re.fullmatch(r'\d+', mid):
+        fail('Ungültige Nummer')
+    name, _ = user()
+    path = model_file(name)
+    models = load_models(path)
+    rest = [m for m in models if str(m.get('id')) != mid]
+    if len(rest) == len(models):
+        fail('Gesicht nicht gefunden')
+    backup(path)
+    write_atomic(path, json.dumps(rest), 0o644)
+    print('gelöscht')
+
+
+# ------------------------------------------------------------ Einrichtung
+def install_howdy():
+    r = subprocess.run(['dnf', '-y', 'copr', 'enable', COPR])
+    if r.returncode:
+        sys.exit(r.returncode)
+    os.execvp('dnf', ['dnf', '-y', 'install', 'howdy', 'python3-opencv', 'python3-numpy'])
+
+
+def camera_rule(vendor, product, ifnum):
+    if not (re.fullmatch(r'[0-9a-f]{4}', vendor) and re.fullmatch(r'[0-9a-f]{4}', product) and re.fullmatch(r'[0-9a-f]{2}', ifnum)):
+        fail('Ungültige Kamera')
+    rule = ('# FaceID: fester Name für die IR-Kamera, egal an welchem Anschluss\n'
+            f'SUBSYSTEM=="video4linux", ATTRS{{idVendor}}=="{vendor}", ATTRS{{idProduct}}=="{product}", '
+            f'ENV{{ID_USB_INTERFACE_NUM}}=="{ifnum}", ATTR{{index}}=="0", SYMLINK+="ir-kamera"\n')
+    path = p(RULE_FILE)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    backup(path)
+    write_atomic(path, rule)
+    if not ROOT:
+        subprocess.run(['udevadm', 'control', '--reload-rules'])
+        subprocess.run(['udevadm', 'trigger', '--subsystem-match=video4linux'])
+        subprocess.run(['udevadm', 'settle', '--timeout=10'])
+        ir_light_start()
+    print('Regel angelegt')
+
+
+def ir_store():
+    """Nach `sudo linux-enable-ir-emitter configure`: Einstellung für alle (auch PAM) nach /etc legen."""
+    src = p('/root/.config/linux-enable-ir-emitter.toml')
+    if not os.path.exists(src):
+        fail('Keine Einstellung gefunden. Wurde die Suche im Terminal beendet?')
+    backup(p(EMITTER_CONF))
+    shutil.copy2(src, p(EMITTER_CONF))
+    os.chmod(p(EMITTER_CONF), 0o644)
+    if not ROOT:
+        ir_light_start()
+    print('gespeichert')
+
+
+def ir_light_start():
+    """IR-Licht-Dienst anstoßen (wartet nicht)."""
+    subprocess.run(['systemctl', 'start', '--no-block', 'faceid-ir-licht.service'],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def ir_on():
+    if not (os.path.exists(EMITTER) and os.path.exists(EMITTER_CONF)):
+        fail('IR-Licht ist noch nicht eingerichtet')
+    os.execv(EMITTER, [EMITTER, 'run', '--config', EMITTER_CONF])
+
+
+def main():
+    if not ROOT and 'PKEXEC_UID' not in os.environ:
+        fail('Bitte über pkexec starten.')
+    a = sys.argv[1:]
+    cmd = a[0] if a else ''
+    if cmd == 'pam' and len(a) == 3 and a[2] in ('on', 'off'):
+        pam_set(a[1], a[2] == 'on')
+    elif cmd == 'config' and len(a) == 3:
+        set_config(a[1], a[2])
+    elif cmd == 'models-list' and len(a) == 1:
+        models_list()
+    elif cmd == 'model-add' and len(a) == 2:
+        model_add(a[1])
+    elif cmd == 'model-remove' and len(a) == 2:
+        model_remove(a[1])
+    elif cmd == 'install-howdy' and len(a) == 1:
+        install_howdy()
+    elif cmd == 'camera-rule' and len(a) == 4:
+        camera_rule(a[1], a[2], a[3])
+    elif cmd == 'ir-store' and len(a) == 1:
+        ir_store()
+    elif cmd == 'ir-on' and len(a) == 1:
+        ir_on()
+    else:
+        fail('Unbekannte Aufgabe')
+
+
+if __name__ == '__main__':
+    main()

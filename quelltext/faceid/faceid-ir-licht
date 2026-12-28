@@ -1,0 +1,165 @@
+#!/usr/bin/python3
+# FaceID: IR-Licht der Kamera einschalten, sobald sie da ist (Anstecken, Systemstart, nach der Bereitschaft).
+# Läuft als systemd-Dienst faceid-ir-licht.service (als root), gestartet über die udev-Regel
+# /etc/udev/rules.d/71-faceid-ir-licht.rules und nach dem Aufwachen.
+#
+# Warum: Frisch angesteckt vergisst die Kamera das IR-Licht beim ersten Bildstrom. Der erste Versuch am
+# Sperrbildschirm war deshalb „image too dark“, ab dem zweiten ging es. Dieser Dienst macht den ersten
+# Bildstrom selbst (kurz, etwa 2 Sekunden), schaltet dabei das Licht ein und prüft, ob das Bild hell ist.
+# Danach gibt er die Kamera sofort frei. Die PAM-Zeilen bleiben unverändert.
+import os, sys, time, glob, fcntl, subprocess
+
+DEV = os.environ.get('FACEID_IR_DEVICE', '/dev/ir-kamera')
+EMITTER = os.environ.get('FACEID_IR_EMITTER', '/usr/local/bin/linux-enable-ir-emitter')
+CONF = os.environ.get('FACEID_IR_CONF', '/etc/linux-enable-ir-emitter.toml')
+LOCK = os.environ.get('FACEID_IR_LOCK', '/run/faceid-ir-licht.lock')
+HOWDY_CONF = ('/etc/howdy/config.ini', '/usr/lib64/security/howdy/config.ini', '/usr/lib/security/howdy/config.ini')
+ROUNDS = 2
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def emitter_run():
+    env = dict(os.environ, HOME=os.environ.get('HOME') or '/root')
+    try:
+        r = subprocess.run([EMITTER, 'run', '--config', CONF], env=env, timeout=20,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def dark_threshold():
+    for c in HOWDY_CONF:
+        try:
+            for line in open(c):
+                k, _, v = line.partition('=')
+                if k.strip() == 'dark_threshold':
+                    return float(v.split('#')[0].strip())
+        except Exception:
+            continue
+    return 60.0
+
+
+def wait_for_device(limit=20):
+    end = time.time() + limit
+    while time.time() < end:
+        try:
+            fd = os.open(DEV, os.O_RDWR | os.O_NONBLOCK)
+            os.close(fd)
+            return True
+        except OSError:
+            time.sleep(.5)
+    return False
+
+
+def busy():
+    """Hat ein anderes Programm (Howdy, FaceID, Browser) die Kamera gerade offen?"""
+    real = os.path.realpath(DEV)
+    me = str(os.getpid())
+    for fd in glob.glob('/proc/[0-9]*/fd/*'):
+        if fd.split('/')[2] == me:
+            continue
+        try:
+            if os.readlink(fd) == real:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def keep_awake():
+    """USB-Stromsparen für die Kamera aus, sonst kann sie das Licht im Leerlauf wieder vergessen."""
+    try:
+        usb = os.path.realpath(f'/sys/class/video4linux/{os.path.basename(os.path.realpath(DEV))}/device/..')
+        ctl = os.path.join(usb, 'power', 'control')
+        if os.path.exists(ctl) and open(ctl).read().strip() != 'on':
+            open(ctl, 'w').write('on')
+    except Exception:
+        pass
+
+
+def warm_round(cv2, threshold):
+    """Ein kurzer Bildstrom (höchstens 3 s). Licht wird währenddessen eingeschaltet.
+    True = Bild hell, False = noch dunkel, None = Kamera nicht offen oder von anderem Programm gewünscht."""
+    cap = cv2.VideoCapture(os.path.realpath(DEV), cv2.CAP_V4L2)
+    if not cap.isOpened():
+        return None
+    try:
+        bright, frames = 0, 0
+        end = time.time() + 3
+        while time.time() < end:
+            ok, frame = cap.read()
+            if not ok:
+                time.sleep(.05)
+                continue
+            frames += 1
+            if frames % 10 == 0 and busy():
+                return None  # Howdy will die Kamera: sofort freigeben
+            if frames == 3:
+                emitter_run()
+                continue
+            if frames <= 6:
+                continue  # Belichtung kurz anpassen lassen
+            gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            hist = cv2.calcHist([gray], [0], None, [8], [0, 256])
+            total = float(hist.sum())
+            if total and hist[0][0] / total * 100 <= threshold:
+                bright += 1
+                if bright >= 3:
+                    return True
+        return False
+    finally:
+        cap.release()
+
+
+def main():
+    if not (os.path.exists(EMITTER) and os.path.exists(CONF)):
+        log('IR-Licht nicht eingerichtet')
+        return 0
+    if not wait_for_device():
+        log('Kamera nicht da')
+        return 0
+    os.makedirs(os.path.dirname(LOCK), exist_ok=True)
+    lock = open(LOCK, 'w')
+    end = time.time() + 30
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if time.time() > end:
+                return 0
+            time.sleep(.5)
+    keep_awake()
+    time.sleep(1)  # Kamera nach dem Anstecken kurz zur Ruhe kommen lassen
+    try:
+        import cv2
+    except ImportError:
+        cv2 = None
+    result = 'Licht gesetzt'
+    if cv2 is not None:
+        threshold = dark_threshold()
+        for n in range(1, ROUNDS + 1):
+            if busy():
+                result = 'Kamera in Benutzung, nur Licht gesetzt'
+                break
+            emitter_run()
+            ok = warm_round(cv2, threshold)
+            if ok:
+                result = f'Licht an (Runde {n})'
+                break
+            if ok is None:
+                result = 'Kamera nicht geöffnet oder in Benutzung'
+                break
+            result = 'Bild noch dunkel (niemand vor der Kamera?)'
+            time.sleep(1)
+    emitter_run()  # nach dem Freigeben noch einmal, wie es auch PAM vor Howdy tut
+    log(result)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
