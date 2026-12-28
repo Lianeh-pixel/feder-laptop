@@ -473,7 +473,8 @@ class _RatioArea(Gtk.DrawingArea):
         if orientation == Gtk.Orientation.HORIZONTAL:
             return 160, self._nat_w, -1, -1
         w = for_size if for_size > 0 else self._nat_w
-        h = round(w * 9 / 16)
+        # im normalen Fenster wie bisher (feste Höhe), erst bei viel Platz 16:9
+        h = round(w * 9 / 16) if w > 420 else self._nat_h
         return h, h, -1, -1
 
 
@@ -481,6 +482,7 @@ def _pic(path, w, h, sel=False, grow=False, ratio=False):
     if ratio:
         area = _RatioArea(hexpand=True, valign=Gtk.Align.START)
         area._nat_w = w
+        area._nat_h = h
     else:
         area = Gtk.DrawingArea(content_width=w, content_height=h, hexpand=grow)
     try:
@@ -519,8 +521,8 @@ def _pic(path, w, h, sel=False, grow=False, ratio=False):
 def _bg_gallery(self):
     """Entwurf: großes Bild links, daneben kleine Bilder (Diashow: alle Bilder, sonst die anderen Motive)."""
     BW, BH, SW, SH = 330, 186, 100, 56
-    wide = os.environ.get('FA_WIDE', '') if TEST else ''
-    if wide:  # Entwurf Vollbild: feste Größen in 16:9 passend zur Höchstbreite
+    wide = (os.environ.get('FA_WIDE') or 'a') if TEST else 'a'
+    if wide:  # Vollbild A: großes Bild wächst in 16:9 (B nur Entwurf)
         if wide == 'b':
             SW, SH = 176, 99
     mode = os.environ.get('FA_BG', '')
@@ -719,8 +721,8 @@ def home_settings_entwurf(self, kopf, cat, page, split, right):
     content.set_margin_bottom(30)
     self.h_sub = label('', 'sub')
     sw = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
-    wide = os.environ.get('FA_WIDE', '') if TEST else ''
-    if wide:  # Entwurf Vollbild: Inhalt mit Höchstbreite, mittig in der rechten Fläche (Kopf geht mit)
+    wide = (os.environ.get('FA_WIDE') or 'a') if TEST else 'a'
+    if wide:  # Lia 28.12. (Vollbild A): Inhalt mit Höchstbreite, mittig in der rechten Fläche (Kopf geht mit)
         maxw = 820 if wide == 'a' else 1240
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         hb_ = right.get_last_child()
