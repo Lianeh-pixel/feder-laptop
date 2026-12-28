@@ -82,10 +82,19 @@ export default class FederSchnellmenue extends Extension {
         this._css = null;
         this._color = undefined;
         this._themeCtx = St.ThemeContext.get_for_stage(global.stage);
-        this._themeId = this._themeCtx.connect('changed', () => {   // neues Thema verwirft geladene Stylesheets
-            this._css = null;
-            this._color = undefined;
-            this._schedule();
+        // Achtung Schleife: load_stylesheet() löst selbst „changed“ aus. Nur reagieren, wenn GNOME wirklich ein
+        // neues Thema gesetzt hat und unser Stylesheet darin fehlt (Main.loadTheme übernimmt es sonst selbst).
+        this._themeId = this._themeCtx.connect('changed', () => {
+            const theme = this._themeCtx.get_theme();
+            if (!this._css || theme === this._theme)
+                return;
+            this._theme = theme;
+            const has = (theme?.get_custom_stylesheets() ?? []).some(f => f.equal(this._css));
+            if (!has) {
+                this._css = null;
+                this._color = undefined;
+                this._schedule();
+            }
         });
         try {
             this._mon = Gio.File.new_for_path(CONF).monitor_file(Gio.FileMonitorFlags.NONE, null);
@@ -140,8 +149,9 @@ export default class FederSchnellmenue extends Extension {
 
     _unloadCss() {
         if (this._css) {
-            this._themeCtx.get_theme()?.unload_stylesheet(this._css);
-            this._css = null;
+            const theme = this._themeCtx.get_theme();
+            this._css = null;   // vor dem Entladen, damit das ausgelöste „changed“ nichts tut
+            theme?.unload_stylesheet(this._cssFile);
         }
         this._color = undefined;
     }
@@ -157,8 +167,10 @@ export default class FederSchnellmenue extends Extension {
         GLib.mkdir_with_parents(CSS_DIR, 0o755);
         const path = GLib.build_filenamev([CSS_DIR, `schnellmenue-${color ? color.slice(1).toLowerCase() : 'std'}.css`]);
         GLib.file_set_contents(path, POWER_CSS + (color ? cssFor(color) : ''));
-        this._css = Gio.File.new_for_path(path);
-        theme.load_stylesheet(this._css);
+        const file = Gio.File.new_for_path(path);
+        this._css = this._cssFile = file;   // vor dem Laden setzen: das ausgelöste „changed“ erkennt dasselbe Thema
+        this._theme = theme;
+        theme.load_stylesheet(file);
     }
 
     // Ein/Aus-Menü: oben eine Reihe Neustart · Aus · Sperren · Abmelden, die GNOME-Einträge dafür werden ausgeblendet.

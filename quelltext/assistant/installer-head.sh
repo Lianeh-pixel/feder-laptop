@@ -56,6 +56,18 @@ install -m755 "$WORK/dock/feder-dockfarbe.py" "$DATA/feder-dockfarbe.py"
 install -m755 "$WORK/uebersicht-ordnen.py" "$DATA/uebersicht-ordnen.py"
 rm -rf "$DATA/pfeiltasten" && cp -r "$WORK/pfeiltasten" "$DATA/pfeiltasten"
 rm -rf "$DATA/schnellmenue" && cp -r "$WORK/schnellmenue" "$DATA/schnellmenue"
+# Schnellmenü schon eingerichtet: neue Fassung gleich einsetzen. GNOME lädt sie erst nach dem Ab- und Anmelden,
+# deshalb schaltet ein einmaliger Autostart sie dann ein (die alte Fassung ließ das Dock blinken, 1.1.42).
+QS="$HOME/.local/share/gnome-shell/extensions/feder-schnellmenue@lianehpixel.github.io"
+if [ -d "$QS" ]; then
+  cp -f "$WORK"/schnellmenue/* "$QS/"
+  mkdir -p "$HOME/.config/autostart"
+  printf '%s\n' '#!/bin/sh' 'sleep 5' 'gnome-extensions enable feder-schnellmenue@lianehpixel.github.io' \
+    'rm -f "$HOME/.config/autostart/feder-schnellmenue-einschalten.desktop"' > "$DATA/schnellmenue-einschalten.sh"
+  chmod 755 "$DATA/schnellmenue-einschalten.sh"
+  printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Schnellmenü einschalten' 'NoDisplay=true' \
+    "Exec=$DATA/schnellmenue-einschalten.sh" > "$HOME/.config/autostart/feder-schnellmenue-einschalten.desktop"
+fi
 # Feder-Hintergründe (hell und dunkel), auch in den GNOME-Einstellungen wählbar
 BGD="$HOME/.local/share/backgrounds/feder"
 mkdir -p "$BGD" "$HOME/.local/share/gnome-background-properties"
