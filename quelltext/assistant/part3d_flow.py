@@ -133,6 +133,9 @@ button.colordot { background: none; box-shadow: none; padding: 4px 6px; border-r
 button.colordot:hover { background-color: rgba(255,255,255,.5); }
 button.colordot.sel .dotfill { box-shadow: 0 0 0 3px rgba(255,255,255,.95), 0 0 0 5px #17777C; }
 .dotname { font-size: 12px; color: #46575A; }
+.warntext { color: #9A6A0F; }
+.warnmark { color: #B58118; font-weight: 800; font-size: 17px; }
+.bignum { font-size: 64px; font-weight: 700; color: #1F2B2D; }
 entry.fsearch, searchbar entry, .fsearch { border-radius: 12px; min-height: 40px; background-color: rgba(255,255,255,.7); box-shadow: none; border: none; }
 .fsearch:focus-within { background-color: rgba(255,255,255,.92); box-shadow: inset 0 0 0 2px rgba(23,119,124,.45); }
 button.hitrow { background: none; box-shadow: none; border-radius: 12px; padding: 12px 18px; }
@@ -220,9 +223,16 @@ def mark_circle(state, size=22):
             cr.line_to(w * .45, h * .66)
             cr.line_to(w * .72, h * .36)
             cr.stroke()
-        elif state == 'fail':
-            cr.set_source_rgb(0xBE / 255, 0x42 / 255, 0x5F / 255)
+        elif state == 'fail':  # Ocker mit Ausrufezeichen: Phase lief durch, aber nicht alles hat geklappt
+            cr.set_source_rgb(0xB5 / 255, 0x81 / 255, 0x18 / 255)
             cr.arc(w / 2, h / 2, r + 1, 0, 6.2832)
+            cr.fill()
+            cr.set_source_rgb(1, 1, 1)
+            cr.set_line_width(max(1.6, size / 11))
+            cr.move_to(w / 2, h * .27)
+            cr.line_to(w / 2, h * .58)
+            cr.stroke()
+            cr.arc(w / 2, h * .72, max(1.0, size / 16), 0, 6.2832)
             cr.fill()
         elif state == 'now':
             cr.set_source_rgb(0x1B / 255, 0x8C / 255, 0x91 / 255)
@@ -280,6 +290,12 @@ def _stepper(self, cur):
     for i, (name, _c) in enumerate(PHASES):
         col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, width_request=118)
         st = 'done' if i < cur else ('now' if i == cur else '')
+        if st == 'done' and self.flow is not None and any(
+                (x in self.flow['failed'] or x in self.flow.get('offen', {}))
+                and next((s.status for s in self.steps if s.id == x), 'offen') not in ('ok', 'hide') for x in self.phase_ids(i)):
+            st = 'fail'
+        if i == len(PHASES) - 1 and cur >= i:  # Secure Boot ist freiwillig: kein drehender Kreis auf der Fertig-Seite
+            st = 'done' if not self.phase_open(i) else ''
         c = mark_circle(st, 18)
         c.set_halign(Gtk.Align.CENTER)
         col.append(c)
@@ -289,6 +305,16 @@ def _stepper(self, cur):
 
 
 Window.stepper = _stepper
+
+
+def phase_ids(self, p):
+    ids = list(PREP_IDS) if p == 0 else list(PHASE_STEPS.get(p, []) if isinstance(PHASE_STEPS, dict) else PHASE_STEPS[p])
+    if p == 2:
+        ids += ['passwortmanager', 'bitwarden']
+    return ids
+
+
+Window.phase_ids = phase_ids
 
 
 # ---------- Startseite
@@ -681,6 +707,10 @@ def home_settings_entwurf(self, kopf, cat, page, split, right):
 
 def konfig_detail(self, s):
     w = STATE.get('wahl', {})
+    if s.status == 'offen' and fail_reason(s.id):
+        return fail_reason(s.id)
+    if s.id == 'passwortmanager' and s.status == 'offen' and w.get('passwortmanager') not in (None, 'Keiner'):
+        return f"{w['passwortmanager']} · nicht installiert"
     if s.id == 'mauszeiger' and s.status == 'ok':
         size = cursor_size_now()
         name = next((n for n, v in CURSOR_SIZES if v == size), f'{size} px')
@@ -715,7 +745,8 @@ def konfig_detail(self, s):
     if s.id == 'webapps' and s.status == 'ok':
         return ', '.join(n for wid, n, _u, _k in all_webapps() if webapp_on(wid)) or 'Keine'
     if s.status == 'passt-nicht':
-        return 'Passt nicht zu deiner GNOME-Version'
+        return {'skalierung': 'Kein Laptop-Bildschirm', 'schnellmenue': 'Fehlt in dieser Version',
+                'pfeiltasten': 'Fehlt in dieser Version'}.get(s.id, 'Passt nicht zu deiner GNOME-Version')
     return ''
 
 
@@ -929,7 +960,7 @@ def konfig_row(self, s):
     if s.id in SETUP_WINDOWS and s.status not in ('hide', 'passt-nicht'):
         # ganze Karte öffnet das Fenster, in dem man es einrichtet
         if s.status != 'ok':
-            right.append(label('Nicht eingerichtet', 'muted'))
+            right.append(label('Nicht eingerichtet', 'warntext'))
         right.append(icon('out', PETROL, 16))
         fn = SETUP_WINDOWS[s.id]
         act = lambda fn=fn: (setattr(self, 'recheck', True), fn())
@@ -973,7 +1004,8 @@ def konfig_row(self, s):
     elif s.status == 'passt-nicht':
         right.append(label('Passt nicht', 'muted'))
     else:
-        txt = 'Aktualisieren' if getattr(s, 'update', False) else 'Einrichten'
+        txt = 'Aktualisieren' if getattr(s, 'update', False) else 'Nochmal' if fail_reason(s.id) or (
+            s.id == 'passwortmanager' and STATE.get('wahl', {}).get('passwortmanager') not in (None, 'Keiner')) else 'Einrichten'
         b = Gtk.Button(label=txt)
         b.add_css_class('pill')
         b.add_css_class('soft')
@@ -995,6 +1027,8 @@ def konfig_row(self, s):
     inner.append(ib)
     t = text_rows(s.name, detail)
     t.get_last_child().set_ellipsize(Pango.EllipsizeMode.END)
+    if s.status == 'offen' and detail:  # offen mit Grund: Ocker statt Grau
+        t.get_last_child().add_css_class('warntext')
     inner.append(t)
     inner.append(right)
     inner.add_css_class('kcard')
@@ -1045,8 +1079,9 @@ def setup_overview(self):
     box.set_size_request(460, -1)
     for i, (name, col) in enumerate(PHASES):
         done = not self.phase_open(i)
+        na = i == len(PHASES) - 1 and not any(s.id == 'secureboot' and s.status not in ('hide', 'passt-nicht') for s in self.steps)
         r = Gtk.Box(spacing=20, margin_top=8, margin_bottom=8)
-        if done:
+        if done and not na:
             c = mark_circle('done', 38)
         else:
             c = Gtk.Label(label=str(i + 1))
@@ -1055,7 +1090,7 @@ def setup_overview(self):
         r.append(c)
         t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, valign=Gtk.Align.CENTER)
         t.append(label(name, 'row-name'))
-        t.append(label('Erledigt' if done else PHASE_TEXT[i], 'row-detail'))
+        t.append(label('Nicht verfügbar' if na else 'Erledigt' if done else PHASE_TEXT[i], 'row-detail'))
         r.append(t)
         box.append(r)
     p.body.append(box)
@@ -1094,8 +1129,15 @@ def flow_next(self):
         f['queue'] = [s.id for s in self.phase_open(ph)]
         if ph == 2 and f['queue'] and 'passwortmanager' not in f['queue']:
             f['queue'].insert(0, 'passwortmanager')  # Frage nach dem Passwortmanager immer zuerst
+    cur = f.pop('current', None)
+    if cur and cur not in f['failed']:  # zuletzt gezeigter Schritt: noch offen = übersprungen oder nicht fertig
+        cs = self.step(cur)
+        cs.check()
+        if cs.status in ('offen', 'testen'):
+            f.setdefault('offen', {})[cur] = True
     while f['queue']:
         sid = f['queue'].pop(0)
+        f['current'] = sid
         if sid == 'passwortmanager':
             self.flow_pm()
             return
@@ -1312,29 +1354,51 @@ def flow_finish(self):
     RootSession.close()
     for s in self.steps:
         s.check()
-    failed = [s for s in self.steps if s.id in self.flow['failed'] and s.status in ('offen',)]
+    failed = [s for s in self.steps if s.id in self.flow['failed'] and s.status not in ('ok', 'hide')]
+    left = [s for s in self.steps if s.id in self.flow.get('offen', {}) and s.status not in ('ok', 'hide')
+            and s.id not in self.flow['failed'] and s.id != 'secureboot']
     sb = [s for s in self.phase_open(4)]
+    todo = failed + left
+    n = len(todo)
     p = Page(self)
-    ring = Ring(180)
-    ring.set_margin_top(100)
-    ring.add('ok', icon('check', TEXT, 50, 1.4))
-    ring.set('ok', 'ok')
+    ring = Ring(150 if n else 180)
+    ring.set_margin_top(90 if n else 100)
+    if n:
+        z = label(str(n), 'bignum')
+        ring.add('n', z)
+        ring.set('warn', 'n')
+    else:
+        ring.add('ok', icon('check', TEXT, 50, 1.4))
+        ring.set('ok', 'ok')
     p.body.append(ring)
-    p.heading('Fertig', 'Einmal ab- und anmelden.', top=24)
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, halign=Gtk.Align.CENTER, margin_top=24)
-    box.set_size_request(420, -1)
-    if failed:
-        box.append(label('NICHT GEKLAPPT', 'shd'))
-    for s in failed[:4]:
+    if n:
+        p.heading('Fast fertig', f'{n} Punkt ist offen.' if n == 1 else f'{n} Punkte sind offen.', top=20)
+    else:
+        p.heading('Fertig', 'Einmal ab- und anmelden.', top=24)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, halign=Gtk.Align.CENTER, margin_top=18)
+    box.set_size_request(440, -1)
+
+    def again(s):
+        self.start_assist(s) if s.assist or s.kind == 'S' else self.run_steps([s], back='home')
+
+    def reason(s):
+        if s in failed:
+            return fail_reason(s.id) or s.note or 'Hat nicht geklappt'
+        if s.id in ('gesicht', 'finger'):
+            return 'Noch nicht eingerichtet'
+        return 'Übersprungen'
+    for s in todo[:5]:
         b = Gtk.Button(label='Nochmal')
         b.add_css_class('openlink')
-        b.connect('clicked', lambda _b, s=s: self.run_steps([s], back='home'))
-        box.append(row(icon('cross', RASP, 20, 2), s.name, 'Grund im Protokoll', b))
-    if len(failed) > 4:
-        box.append(label(f'… und {len(failed) - 4} weitere unter Einstellungen', 'row-detail', center=True))
+        b.connect('clicked', lambda _b, s=s: again(s))
+        mark_ = label('!', 'warnmark')
+        mark_.set_size_request(20, -1)
+        box.append(row(mark_, s.name, reason(s)[:60], b))
+    if n > 5:
+        box.append(label(f'… und {n - 5} weitere unter Einstellungen', 'row-detail', center=True))
     for s in sb:
         sh = label('OPTIONAL', 'shd')
-        sh.set_margin_top(14 if failed else 0)
+        sh.set_margin_top(14 if n else 0)
         box.append(sh)
         b = Gtk.Button(label='Starten')
         b.add_css_class('openlink')
@@ -1350,7 +1414,20 @@ def flow_finish(self):
         self.flow = None
         start(['gnome-session-quit', '--logout'])
         self.build_home()
-    p.buttons(button('Später', 'second', later, 236), button('Ab- und anmelden', 'main', logout, 236))
+
+    def all_again():
+        ab = [s for s in todo if not (s.assist or s.kind == 'S') and s._jobs is not None]
+        rest = [s for s in todo if s not in ab]
+        if ab:
+            self.run_steps(ab, back='home', after=(lambda _ok: self.start_assist(rest[0])) if rest else None)
+        elif rest:
+            self.start_assist(rest[0])
+    if n:
+        p.buttons(button('Protokoll', 'second', lambda: open_url('file://' + LOG_FILE), 200),
+                  button('Alle nochmal', 'second', all_again, 200),
+                  button('Ab- und anmelden', 'main', logout, 200))
+    else:
+        p.buttons(button('Später', 'second', later, 236), button('Ab- und anmelden', 'main', logout, 236))
     self.put('done', p)
 
 
@@ -1548,24 +1625,41 @@ def a_cloud_system(self):
             self.go('home')
 
     def make_system(e):
-        if e and os.path.ismount(e['dir']):
-            try:
-                os.makedirs(os.path.join(e['dir'], 'System'), exist_ok=True)
-                screens_to_cloud()
-            except OSError:
-                pass
+        """True, wenn „System“ da ist (oder keine Cloud gewählt). Schlägt es fehl, bleibt die Wahl unverändert."""
+        if not e:
+            return True
+        if not dir_readable(e['dir']):
+            return False
+        try:
+            os.makedirs(os.path.join(e['dir'], 'System'), exist_ok=True)
+        except OSError as ex:
+            log(f'System in {e["name"]} anlegen: {ex}')
+            return False
+        try:
+            screens_to_cloud()
+        except OSError:
+            pass
+        return True
+
+    def failed(e):
+        if flow:
+            self.flow['failed']['cloudsystem'] = True
+        q = self.assist_page('cloud', RASP, 'System', '„System“ ließ sich nicht anlegen',
+                             f"{e['name']} ist gerade nicht erreichbar.")
+        q.buttons(button('Überspringen', 'second', leave, 236), button('Nochmal', 'main', self.a_cloud_system, 236))
+        self.put('assist', q)
 
     def apply():
         e = next((e for cb, e in btns if cb.get_active()), 'x')
         if e == 'x':
             return leave()
         if (e or {}).get('dir') == cur.get('dir') and not cur.get('neu'):
-            make_system(e)
-            return leave()
+            return leave() if make_system(e) else failed(e)
         old = cur.get('dir')
         if e is None or not old or cur.get('neu') or not os.path.isdir(os.path.join(old, 'System')):
+            if not make_system(e):
+                return failed(e)
             cloud_choice_write(e)
-            make_system(e)
             return leave()
         q = Page(self, back='home')
         t = label('„System“ mitnehmen?', 'h1', center=True)
@@ -1581,8 +1675,9 @@ def a_cloud_system(self):
                 self.run_steps([stp], back='home')
 
         def nocopy():
+            if not make_system(e):
+                return failed(e)
             cloud_choice_write(e)
-            make_system(e)
             leave()
         q.buttons(button('Nicht kopieren', 'second', nocopy, 236), button('Kopieren', 'main', copy, 236))
         self.put('assist', q)

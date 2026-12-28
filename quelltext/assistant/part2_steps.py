@@ -8,6 +8,16 @@ class Job:
         self.kind, self.label, self.payload = kind, label, payload
 
 
+def fail_note(sid, msg):
+    """Grund, warum ein Schritt nicht geklappt hat: steht danach in der Zeile in den Einstellungen."""
+    STATE.setdefault('gruende', {})[sid] = (msg or 'Hat nicht geklappt')[:70]
+    save_state(STATE)
+
+
+def fail_reason(sid):
+    return STATE.get('gruende', {}).get(sid)
+
+
 class Step:
     def __init__(self, sid, cat, name, kind, explain, check, jobs=None, assist=None, open_cmd=None,
                  sub=None, optional=False, need=()):
@@ -31,6 +41,9 @@ class Step:
             s = 'offen'
         if s == 'offen' and self.optional:
             s = 'opt'
+        if s in ('ok', 'hide') and STATE.get('gruende', {}).get(self.id):
+            STATE['gruende'].pop(self.id, None)  # geklappt: alter Fehlergrund gilt nicht mehr
+            save_state(STATE)
         self.status = s
         return s
 
@@ -217,7 +230,7 @@ def feder_term_job(name, pattern, where='dist', repo=APPS_REPO):
     def fetch():
         n = newest(repo, where, pattern)
         if not n:
-            return False, f'{name}: keine Datei auf GitHub gefunden'
+            return False, (f'{name}: keine Datei auf GitHub gefunden' if net_ok() else 'Keine Internetverbindung')
         holder['file'] = download(n[2], n[1])
         return True, ''
     return [Job('user', f'{name} wird geladen', fetch),
@@ -230,7 +243,7 @@ def feder_rpm_job(name, pattern, where, repo):
     def fetch():
         n = newest(repo, where, pattern)
         if not n:
-            return False, f'{name}: keine Datei auf GitHub gefunden'
+            return False, (f'{name}: keine Datei auf GitHub gefunden' if net_ok() else 'Keine Internetverbindung')
         holder['file'] = download(n[2], n[1])
         return True, ''
     return [Job('user', f'{name} wird geladen', fetch),
@@ -241,15 +254,15 @@ def ext_step(sid, name, uuid, explain):
     def check():
         if ext_enabled(uuid):
             return 'ok'
-        if marked('ext-passt-nicht:' + uuid):
+        if ext_passt_nicht(uuid):
             return 'passt-nicht'
         return 'offen'
 
     def jobs():
         def work():
-            if not ext_installed(uuid) and not ext_available(uuid):
-                mark('ext-passt-nicht:' + uuid)
-                return False, f'{name} passt nicht zu deiner GNOME-Version'
+            pre = ext_precheck(uuid, name)
+            if pre:
+                return pre
             ok, msg = ext_install(uuid)
             return ok, msg
         return [Job('user', f'{name} wird installiert', work)]
@@ -875,7 +888,7 @@ UEBERSICHT_FASSUNG = 3  # 3: Ordner dunkel mit heller Schrift; dunkler und weich
 
 def chk_uebersicht():
     if not ext_enabled(BMS_UUID):
-        return 'passt-nicht' if marked('ext-passt-nicht:' + BMS_UUID) else 'offen'
+        return 'passt-nicht' if ext_passt_nicht(BMS_UUID) else 'offen'
     ok = dconf_read('overview/pipeline') == f"'{BMS_PIPE}'" and marked('uebersicht-fassung') == UEBERSICHT_FASSUNG
     return 'ok' if ok else 'offen'
 
@@ -884,9 +897,9 @@ def uebersicht_jobs():
     def install():
         if ext_enabled(BMS_UUID):
             return True, ''
-        if not ext_available(BMS_UUID):
-            mark('ext-passt-nicht:' + BMS_UUID)
-            return False, 'Blur my Shell passt nicht zu deiner GNOME-Version'
+        pre = ext_precheck(BMS_UUID, 'Blur my Shell')
+        if pre:
+            return pre
         had = ext_installed(BMS_UUID)
         ok, msg = ext_install(BMS_UUID)
         if ok and not had:
@@ -1191,7 +1204,7 @@ HTB_STAND = os.path.join(STATE_DIR, 'leiste-vorher.json')
 
 def chk_leiste():
     if not ext_enabled(HTB_UUID):
-        return 'passt-nicht' if marked('ext-passt-nicht:' + HTB_UUID) else 'offen'
+        return 'passt-nicht' if ext_passt_nicht(HTB_UUID) else 'offen'
     vals = {k: run(['dconf', 'read', HTB_PATH + k], 10)[1].strip() for k in HTB_KEYS}
     return 'ok' if all(vals[k] == v for k, v in HTB_KEYS.items()) else 'offen'
 
@@ -1200,9 +1213,9 @@ def leiste_jobs():
     def install():
         if ext_enabled(HTB_UUID):
             return True, ''
-        if not ext_installed(HTB_UUID) and not ext_available(HTB_UUID):
-            mark('ext-passt-nicht:' + HTB_UUID)
-            return False, 'Hide Top Bar passt nicht zu deiner GNOME-Version'
+        pre = ext_precheck(HTB_UUID, 'Hide Top Bar')
+        if pre:
+            return pre
         had = ext_installed(HTB_UUID)
         ok, msg = ext_install(HTB_UUID)
         if ok and not had:
@@ -1317,6 +1330,11 @@ def chk_flathub():
 
 
 def chk_keymap():
+    # nur wichtig, wenn beim Start ein Festplatten-Passwort abgefragt wird
+    if not TEST:
+        code, out = run(['lsblk', '-rno', 'TYPE'], 10)  # /etc/crypttab darf nur root lesen
+        if code == 0 and 'crypt' not in out.split():
+            return 'hide'
     km = read('/etc/vconsole.conf')
     if re.search(r'^KEYMAP="?de', km, re.M):
         return 'ok'
@@ -1461,9 +1479,27 @@ def chk_bitwarden():
     return 'ok' if marked('bitwarden-biometrie') or STATE.get('bitwarden_alt') else 'offen'
 
 
+def dir_readable(path, timeout=6):
+    """Eingebunden UND lesbar (ein Mount mit falscher Anmeldung gibt nur E/A-Fehler). Hängt nie länger als timeout."""
+    if not os.path.ismount(path):
+        return False
+    res = {}
+
+    def probe():
+        try:
+            os.listdir(path)
+            res['ok'] = True
+        except OSError:
+            res['ok'] = False
+    t = threading.Thread(target=probe, daemon=True)
+    t.start()
+    t.join(timeout)
+    return res.get('ok', False)
+
+
 def chk_cloud():
     for remote, path, unit, sub in cloud_dirs():
-        if os.path.ismount(path):
+        if dir_readable(path):
             return 'ok'
     return 'offen'
 
@@ -2082,7 +2118,7 @@ def disp_state():
             continue
         mons[conn] = {'conn': conn, 'name': mprops.get('display-name') or conn, 'builtin': bool(mprops.get('is-builtin')),
                       'mode': cur[0], 'w': cur[1], 'h': cur[2], 'preferred': cur[4], 'scales': list(cur[5]),
-                      'props': {k: v for k, v in mprops.items() if k in ('color-mode',)}}
+                      'props': {k: GLib.Variant('u', v) for k, v in mprops.items() if k == 'color-mode' and isinstance(v, int)}}
     lms = []
     for x, y, scale, transform, primary, lmons, lprops in logical:
         conns = [m[0] for m in lmons if m[0] in mons]
@@ -2113,29 +2149,27 @@ def disp_apply(new_scales, method=2):
     lms = st['lms']
     for lm in lms:
         lm['new'] = new_scales.get(lm['conns'][0], lm['scale'])
-    if st['global']:
-        g = next(iter(new_scales.values()), None)
+    changed = [lm for lm in lms if abs(lm['new'] - lm['scale']) > 0.001]
+    if not changed:
+        return True, ''
+    if st['global']:  # alle Bildschirme müssen gleich skaliert sein: die geänderte Stufe gilt für alle
+        g = changed[0]['new']
         for lm in lms:
-            lm['new'] = g or lm['scale']
+            lm['new'] = g
     old = [_lm_size(st, lm, lm['scale']) for lm in lms]
     new = [_lm_size(st, lm, lm['new']) for lm in lms]
     if len(lms) > 1 and st['layout'] != 2:
-        order = sorted(range(len(lms)), key=lambda i: (lms[i]['x'], lms[i]['y']))
-        if len({lm['y'] for lm in lms}) == 1:  # nebeneinander
-            x = 0
-            for i in order:
-                lms[i]['x'], lms[i]['y'] = x, 0
-                x += new[i][0]
-        elif len({lm['x'] for lm in lms}) == 1:  # übereinander
-            y = 0
-            for i in sorted(range(len(lms)), key=lambda i: lms[i]['y']):
-                lms[i]['x'], lms[i]['y'] = 0, y
-                y += new[i][1]
-        else:  # versetzt: x/y nach Kanten umrechnen
-            for i in order:
-                lm = lms[i]
-                lm['x'] = max([lms[j]['x'] + new[j][0] for j in range(len(lms))
-                               if j != i and lms[j]['x'] + old[j][0] <= lm['x'] and old[j][0]] or [0])
+        # Lage neu berechnen: wer am Nachbarn anlag, liegt wieder an ihm an; sonst bleibt der Versatz
+        for ax, k in (('x', 0), ('y', 1)):
+            oldpos = [lm[ax] for lm in lms]
+            newpos = list(oldpos)
+            for i in sorted(range(len(lms)), key=lambda i: oldpos[i]):
+                nb = [j for j in range(len(lms)) if j != i and oldpos[j] + old[j][k] == oldpos[i]]
+                if nb:
+                    newpos[i] = max(newpos[j] + new[j][k] for j in nb)
+            low = min(newpos)
+            for lm, v in zip(lms, newpos):
+                lm[ax] = v - low
     cfg = [(lm['x'], lm['y'], float(lm['new']), lm['transform'], lm['primary'],
             [(c, st['mons'][c]['mode'], st['mons'][c]['props']) for c in lm['conns']]) for lm in lms]
     try:
@@ -2144,7 +2178,11 @@ def disp_apply(new_scales, method=2):
                       GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})', (st['serial'], method, cfg, {})),
                       None, Gio.DBusCallFlags.NONE, 10000, None)
     except GLib.Error as e:
+        log(f'Skalierung abgelehnt: {e.message} · Anordnung {cfg}')
         return False, 'GNOME hat die Skalierung abgelehnt: ' + (e.message or '').split(':')[-1].strip()
+    except Exception as e:  # nie hängen bleiben
+        log(f'Skalierung: {e!r} · Anordnung {cfg}')
+        return False, 'Skalierung ließ sich nicht setzen'
     return True, ''
 
 
@@ -2310,7 +2348,8 @@ def chk_schnellmenue():
     if not os.path.isdir(QS_SRC) and not TEST:
         return 'passt-nicht'
     ok = os.path.exists(os.path.join(QS_DIR, 'extension.js')) and QS_UUID in _enabled_exts()
-    if ok and read(os.path.join(QS_DIR, 'extension.js')) != read(os.path.join(QS_SRC, 'extension.js')):
+    if ok and (read(os.path.join(QS_DIR, 'extension.js')) != read(os.path.join(QS_SRC, 'extension.js'))
+               or _graw('org.gnome.shell', 'always-show-log-out') == 'false'):
         return 'update'
     return 'ok' if ok else 'offen'
 
@@ -2328,6 +2367,10 @@ def schnellmenue_jobs():
         if QS_UUID not in exts:
             gset('org.gnome.shell', 'enabled-extensions', '[' + ', '.join(f"'{x}'" for x in exts + [QS_UUID]) + ']')
         run(['gnome-extensions', 'enable', QS_UUID], 10)
+        # „Abmelden“ zeigt GNOME bei nur einem Konto sonst nicht an
+        if marked('abmelden-vorher') is None:
+            mark('abmelden-vorher', _graw('org.gnome.shell', 'always-show-log-out') or 'false')
+        gset('org.gnome.shell', 'always-show-log-out', 'true')
         return True, ''
     return [Job('user', 'Schnellmenü wird eingerichtet', work)]
 
@@ -2341,6 +2384,10 @@ def schnellmenue_undo():
         for f in (QS_CONF, QS_FOUND):
             if os.path.exists(f):
                 os.remove(f)
+        if marked('abmelden-vorher') is not None:
+            gset('org.gnome.shell', 'always-show-log-out', marked('abmelden-vorher'))
+            STATE.get('erledigt', {}).pop('abmelden-vorher', None)
+            save_state(STATE)
         if marked('qst-war-an') and ext_installed(QST_UUID):
             exts = _enabled_exts()
             if QST_UUID not in exts:
@@ -2557,7 +2604,11 @@ def build_steps():
         done = ('ok', 'passt-nicht', 'hide')
 
         def chk():
-            return 'ok' if all(x.check() in done for x in parts) else 'offen'
+            st = [x.check() for x in parts]
+            if all(v in ('passt-nicht', 'hide') for v in st):
+                return 'passt-nicht'
+            # nur an, wenn alles da ist, was es auf diesem Rechner geben kann (passt-nicht = von extensions.gnome.org bestätigt)
+            return 'ok' if all(v in done for v in st) else 'offen'
 
         def jobs():
             return [j for x in parts if x.check() not in done for j in x.jobs()]
@@ -2594,7 +2645,7 @@ OLD_NAMES = {}
 SYMBOLSCHRIFT = ('papirus', 'symbole', 'inter')
 DESIGNOPT = ('perfection', 'tiling')
 APPUEBERSICHT = ('ordnen', 'uebersicht')
-HIDE_IN_SETTINGS = {'bitwarden', 'papirus', 'symbole', 'inter', 'perfection', 'tiling', 'dockzahlen', 'ordnen', 'uebersicht'}  # steckt in der Zeile Passwortmanager (Öffnen, Entsperren)
+HIDE_IN_SETTINGS = {'bitwarden', 'papirus', 'symbole', 'inter', 'perfection', 'tiling', 'dockzahlen', 'ordnen', 'uebersicht', 'profilbild'}  # steckt in der Zeile Passwortmanager (Öffnen, Entsperren)
 WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Apps', 'dockzahlen': 'Design', 'dockfarbe': 'Design', 'dockhide': 'Design', 'dockmulti': 'Design'}
 
 CATS = ['Anmeldung', 'Design', 'Apps', 'Cloud', 'System']

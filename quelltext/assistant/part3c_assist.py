@@ -128,6 +128,13 @@
 
         def work():
             sub = ''
+            # erst prüfen, ob die Anmeldung stimmt (sonst läuft der Dienst, aber der Ordner gibt nur E/A-Fehler)
+            code, out = run(['rclone', 'lsd', f'{rname}:', '--max-depth', '1', '--contimeout', '20s', '--timeout', '40s'], 90)
+            if code != 0:
+                log(f'Cloud {name}: Anmeldung geprüft, Fehler: {out.strip()[-300:]}')
+                run(['rclone', 'config', 'delete', rname], 30)  # nichts Halbes stehen lassen, „Nochmal“ fängt sauber an
+                low = out.lower()
+                return 'netz' if ('no such host' in low or 'dial tcp' in low or 'timeout' in low) and '401' not in low else 'login'
             if rtype == 'hidrive':  # eigener Bereich unter users/<name>
                 code, out = run(['rclone', 'lsf', '--dirs-only', f'{rname}:users'], 60)
                 dirs = [d.strip('/') for d in out.split() if d.endswith('/')] if code == 0 else []
@@ -163,7 +170,7 @@ WantedBy=default.target
                 with open(bm, 'a') as f:
                     f.write(line + '\n')
             time.sleep(2)
-            return os.path.ismount(os.path.join(HOME, folder))
+            return dir_readable(os.path.join(HOME, folder))
 
         def done(ok):
             self.step('cloud').check()
@@ -176,10 +183,15 @@ WantedBy=default.target
                     screens_to_cloud()
                 except Exception:
                     pass
-            q = self.assist_page('cloud', PETROL if ok is True else RASP, name,
-                                 f'{name} ist eingebunden' if ok is True else 'Einbinden hat nicht geklappt',
-                                 'Du findest den Ordner links in Files.' if ok is True else 'Details stehen im Protokoll.')
-            q.buttons(button('Fertig', 'main', lambda: self.go('steps')))
+            title = {True: f'{name} ist eingebunden', 'login': 'Anmeldung hat nicht geklappt',
+                     'netz': 'Keine Verbindung zur Cloud'}.get(ok, 'Einbinden hat nicht geklappt')
+            sub = {True: 'Du findest den Ordner links in Files.', 'login': 'Name oder Passwort stimmt nicht.',
+                   'netz': 'Prüf die Internetverbindung.'}.get(ok, 'Details stehen im Protokoll.')
+            q = self.assist_page('cloud', PETROL if ok is True else RASP, name, title, sub)
+            if ok is True:
+                q.buttons(button('Fertig', 'main', lambda: self.go('steps')))
+            else:
+                q.buttons(button('Abbrechen', 'second', lambda: self.go('steps'), 236), button('Nochmal', 'main', self.a_cloud, 236))
             self.put('assist', q)
             self.update_home()
         self.bg(work, done)
@@ -499,6 +511,12 @@ WantedBy=default.target
             self.start_assist(self.step(what[7:]))
         elif what.startswith('steps:') or what.startswith('settings:'):
             STATE['preparation-fertig'] = True
+            if os.environ.get('FA_PMFAIL'):
+                STATE.setdefault('wahl', {})['passwortmanager'] = 'Bitwarden'
+                self.step('passwortmanager').status = 'offen'
+                self.step('gesicht').status = 'offen'
+                self.step('anmeldehintergrund').status = 'offen'
+                fail_note('anmeldehintergrund', 'Bild ließ sich nicht kopieren')
             self.tab = what.split(':', 1)[1]
             self.flow = None
             self.build_home()
@@ -536,6 +554,14 @@ WantedBy=default.target
             self.a_cloud_system()
         elif what == 'cloud-flow':
             self.flow = {'phase': 3, 'failed': {}, 'queue': []}
+            self.a_cloud()
+        elif what == 'finish-viel':  # Abschluss mit Fehlern und übersprungenen Punkten
+            for sid, msg in (('flathub', 'Keine Verbindung zu Flathub'), ('steam', 'Brauchen Flathub'), ('dock', 'Keine Verbindung zu extensions.gnome.org')):
+                fail_note(sid, msg)
+            self.flow = {'phase': 4, 'failed': {'flathub': True, 'steam': True, 'dock': True}, 'queue': [], 'offen': {'gesicht': True, 'tresor': True}}
+            self.flow_finish()
+        elif what == 'stepper-warn':
+            self.flow = {'phase': 3, 'failed': {'steam': True}, 'queue': [], 'offen': {'gesicht': True}}
             self.a_cloud()
         elif what == 'finish':
             self.flow = {'phase': 4, 'failed': {'steam': True}, 'queue': []}

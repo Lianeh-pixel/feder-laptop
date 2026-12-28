@@ -16,6 +16,9 @@ DATA="$HOME/.local/share/feder-assistant"
 
 if [ "${1:-}" = "--entfernen" ]; then
   say "Assistant entfernen"
+  # Dock-Farbe läuft aus $DATA: ohne die Datei würde der Dienst ins Leere starten
+  systemctl --user disable --now feder-dockfarbe.service 2>/dev/null || true
+  rm -f "$HOME/.config/systemd/user/feder-dockfarbe.service"; systemctl --user daemon-reload 2>/dev/null || true
   rm -f "$BIN" "$APPS/$APPID.desktop" "$ICONS/$APPID.svg"
   rm -rf "$DATA" "$HOME/.local/share/gnome-background-properties/feder.xml"
   sudo rm -rf /usr/share/feder-assistant; sudo rm -f /usr/libexec/feder-assistant-helper /usr/libexec/feder-assistant-rootd /usr/libexec/feder-assistant-startbildschirm /usr/share/polkit-1/actions/$APPID.policy

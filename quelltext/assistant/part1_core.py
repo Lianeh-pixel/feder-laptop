@@ -3,14 +3,14 @@
 # Fedora Workstation mit GNOME. Prüft selbst, was schon erledigt ist. Speichert keine Passwörter.
 import warnings
 warnings.filterwarnings('ignore', category=DeprecationWarning)
-import gi, os, re, sys, signal, json, glob, shutil, threading, subprocess, urllib.request, urllib.parse, time, tarfile, tempfile
+import gi, os, re, sys, signal, json, glob, shutil, threading, subprocess, urllib.request, urllib.parse, urllib.error, time, tarfile, tempfile
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf, Graphene
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.1.39'
+VERSION = '1.1.40'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -515,6 +515,16 @@ def main_commit(repo):
     return 'main'
 
 
+def net_ok(host='github.com'):
+    """Kurz prüfen, ob es überhaupt Internet gibt (für eine richtige Meldung statt „nichts gefunden“)."""
+    import socket
+    try:
+        socket.create_connection((host, 443), 6).close()
+        return True
+    except OSError:
+        return False
+
+
 def gh_files_ohne_api(repo, where):
     """Ohne GitHub-API (kein Limit von 60 pro Stunde): dist/versionen.json bzw. Release-Seite (wie Control 1.7.10)."""
     if where == 'dist':
@@ -644,8 +654,34 @@ def ext_available(uuid):
         url = 'https://extensions.gnome.org/extension-info/?' + urllib.parse.urlencode({'uuid': uuid, 'shell_version': v})
         with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'feder-assistant'}), timeout=15) as r:
             return bool(json.load(r).get('download_url'))
+    except urllib.error.HTTPError as e:
+        return False if e.code == 404 else None  # 404 = keine Fassung für diese GNOME-Version
     except Exception:
+        return None  # keine Verbindung: sagt nichts darüber, ob sie passt
+
+
+def ext_passt_nicht(uuid):
+    """Nur „passt nicht“, wenn extensions.gnome.org das gesagt hat und sie nicht doch installiert ist."""
+    if not marked('ext-passt-nicht:' + uuid):
         return False
+    if ext_installed(uuid):
+        mark('ext-passt-nicht:' + uuid, False)
+        return False
+    return True
+
+
+def ext_precheck(uuid, name):
+    """Vor dem Installieren: None = weiter, sonst (False, Meldung)."""
+    if ext_installed(uuid):
+        return None
+    a = ext_available(uuid)
+    if a is None:
+        return False, 'Keine Verbindung zu extensions.gnome.org'
+    if a is False:
+        mark('ext-passt-nicht:' + uuid)
+        return False, f'{name} passt nicht zu deiner GNOME-Version'
+    mark('ext-passt-nicht:' + uuid, False)
+    return None
 
 
 def ext_install(uuid):

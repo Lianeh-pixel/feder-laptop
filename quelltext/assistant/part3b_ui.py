@@ -838,6 +838,7 @@ class Window(Adw.ApplicationWindow):
                         if j.kind == 'root' and s.id not in result['failed']:
                             result['failed'].append(s.id)
                             result['msgs'][s.id] = 'Bestätigung abgebrochen oder abgelehnt'
+                            fail_note(s.id, result['msgs'][s.id])
             try:
                 for i, (s, j) in enumerate(jobs):
                     if self.cancel:
@@ -891,6 +892,7 @@ class Window(Adw.ApplicationWindow):
                     if not ok:
                         result['failed'].append(s.id)
                         result['msgs'][s.id] = short(msg) or 'Unbekannter Fehler'
+                        fail_note(s.id, result['msgs'][s.id])
             finally:
                 LINE_SINK[0] = None
                 if own_session:
@@ -1105,11 +1107,26 @@ class Window(Adw.ApplicationWindow):
             fid = shutil.which('faceid') or os.path.join(HOME, '.local/bin/faceid')
             if os.path.exists(fid):
                 start([fid])
-                self.go('steps')
-            else:
-                self.run_steps([self.step('faceid')])
+                self.face_wait()
+            else:  # erst FaceID installieren, danach wieder hierher
+                self.run_steps([self.step('faceid')], after=lambda ok: self.a_face() if ok else self.go('steps'))
         p.buttons(button('Überspringen', 'second', lambda: self.go('steps'), 236),
                   button('In FaceID einrichten', 'main', go_faceid, 236))
+        self.put('assist', p)
+
+    def face_wait(self, again=False):
+        """FaceID ist offen: warten, bis das Gesicht gespeichert ist (nicht sofort weiter)."""
+        p = self.assist_page('face', GREEN, 'Anmeldung', 'Gesicht in FaceID einrichten',
+                             'Noch kein Gesicht gespeichert.' if again else '')
+
+        def check():
+            s = self.step('gesicht')
+            s.check()
+            if s.status == 'ok':
+                self.go('steps')
+            else:
+                self.face_wait(True)
+        p.buttons(button('Überspringen', 'second', lambda: self.go('steps'), 236), button('Erledigt', 'main', check, 236))
         self.put('assist', p)
 
     def a_bitwarden(self):
@@ -1120,7 +1137,15 @@ class Window(Adw.ApplicationWindow):
         if not os.path.exists('/usr/share/polkit-1/actions/com.bitwarden.Bitwarden.policy'):
             jobs.append(Job('root', 'Entsperren mit Gesicht wird vorbereitet', ['bitwarden-polkit']))
 
-        def last(_ok=True):
+        def last(ok=True):
+            if not ok:  # Installation oder Polkit-Datei hat nicht geklappt: nicht so tun, als ginge es weiter
+                if self.flow is not None:
+                    self.flow['failed']['bitwarden'] = True
+                fail_note('passwortmanager', 'Bitwarden · nicht installiert' if not (flatpak_ok('com.bitwarden.desktop') or rpm_ok('bitwarden')) else 'Bitwarden · Entsperren fehlt')
+                q = self.assist_page('lock', RASP, 'Bitwarden', 'Einrichten hat nicht geklappt', 'Details stehen im Protokoll.')
+                q.buttons(button('Überspringen', 'second', lambda: self.go('steps'), 236), button('Nochmal', 'main', self.a_bitwarden, 236))
+                self.put('assist', q)
+                return
             p = self.assist_page('lock', OCHER, 'Bitwarden · Schritt 3 von 3',
                                  'Schalte in Bitwarden das Entsperren per Systemauthentifizierung ein',
                                  'Einstellungen, Bereich Sicherheit. Danach reichen Gesicht oder Finger.', ring_steps=(2, 3))

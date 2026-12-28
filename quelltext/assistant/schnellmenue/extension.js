@@ -4,8 +4,12 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import St from 'gi://St';
+import GObject from 'gi://GObject';
+import Clutter from 'gi://Clutter';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {QuickToggle, QuickMenuToggle} from 'resource:///org/gnome/shell/ui/quickSettings.js';
+import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const CONF = GLib.build_filenamev([GLib.get_user_config_dir(), 'feder', 'schnellmenue.json']);
@@ -32,6 +36,24 @@ ${q} .slider { -barlevel-active-background-color: ${c}; }
 .quick-toggle-menu .header .icon.active { background-color: ${c}; color: ${fg}; }
 `;
 }
+
+// Ein/Aus-Menü: Reihe mit vier runden Symbolknöpfen über Bereitschaft (Lias Wahl „B Symbolknöpfe“)
+const POWER_CSS = `.feder-pw-row { padding: 6px 4px 10px 4px; }
+.feder-pw-row:hover, .feder-pw-row:focus { background-color: transparent; }
+.feder-pw-box { spacing: 4px; }
+.feder-pw-btn { border-radius: 14px; padding: 6px 2px; min-width: 64px; }
+.feder-pw-btn:hover, .feder-pw-btn:focus { background-color: rgba(127, 127, 127, 0.14); }
+.feder-pw-btn:active { background-color: rgba(127, 127, 127, 0.24); }
+.feder-pw-circle { border-radius: 999px; width: 40px; height: 40px; background-color: rgba(127, 127, 127, 0.18); }
+.feder-pw-icon { icon-size: 18px; }
+.feder-pw-label { font-size: 0.82em; padding-top: 5px; }
+`;
+const POWER = [   // Name, Symbol, SystemActions-Eigenschaft, Aufruf
+    ['Neustart', 'system-reboot-symbolic', 'can-restart', a => a.activateRestart()],
+    ['Aus', 'system-shutdown-symbolic', 'can-power-off', a => a.activatePowerOff()],
+    ['Sperren', 'system-lock-screen-symbolic', 'can-lock-screen', a => a.activateLockScreen()],
+    ['Abmelden', 'system-log-out-symbolic', 'can-logout', a => a.activateLogout()],
+];
 
 const LOCKED = new Set(['NMWirelessToggle', 'NMWiredToggle']);
 
@@ -86,7 +108,8 @@ export default class FederSchnellmenue extends Extension {
         if (!this._grid)
             return;
         this._themeCtx.disconnect(this._themeId);
-        this._setColor(null);
+        this._removePower();
+        this._unloadCss();
         this._grid.disconnect(this._addedId);
         this._busy = true;
         for (const [item, st] of this._state) {
@@ -115,22 +138,93 @@ export default class FederSchnellmenue extends Extension {
         });
     }
 
-    _setColor(color) {
-        if (color === this._color)
-            return;
-        const theme = this._themeCtx.get_theme();
+    _unloadCss() {
         if (this._css) {
-            theme?.unload_stylesheet(this._css);
+            this._themeCtx.get_theme()?.unload_stylesheet(this._css);
             this._css = null;
         }
+        this._color = undefined;
+    }
+
+    _setColor(color) {   // color null = GNOME-Akzentfarbe, dann nur die Knopf-Reihe
+        if (color === this._color)
+            return;
+        this._unloadCss();
+        const theme = this._themeCtx.get_theme();
         this._color = color;
-        if (!color || !theme)
+        if (!theme)
             return;
         GLib.mkdir_with_parents(CSS_DIR, 0o755);
-        const path = GLib.build_filenamev([CSS_DIR, `schnellmenue-${color.slice(1).toLowerCase()}.css`]);
-        GLib.file_set_contents(path, cssFor(color));
+        const path = GLib.build_filenamev([CSS_DIR, `schnellmenue-${color ? color.slice(1).toLowerCase() : 'std'}.css`]);
+        GLib.file_set_contents(path, POWER_CSS + (color ? cssFor(color) : ''));
         this._css = Gio.File.new_for_path(path);
         theme.load_stylesheet(this._css);
+    }
+
+    // Ein/Aus-Menü: oben eine Reihe Neustart · Aus · Sperren · Abmelden, die GNOME-Einträge dafür werden ausgeblendet.
+    // GNOME baut: Bereitschaft, Neu starten…, Ausschalten…, Trennlinie, Abmelden…, Benutzer wechseln…
+    _addPower() {
+        if (this._pwRow)
+            return;
+        const menu = Main.panel.statusArea.quickSettings?._system?._systemItem?.menu;
+        if (!menu?.addMenuItem || !menu._getMenuItems)
+            return;
+        const actions = SystemActions.getDefault();
+        const items = menu._getMenuItems();
+        const orig = items.length === 6 && items[3] instanceof PopupMenu.PopupSeparatorMenuItem
+            ? [items[1], items[2], items[4]] : [];   // Neu starten, Ausschalten, Abmelden (nur bei bekanntem Aufbau)
+        const row = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false, style_class: 'feder-pw-row'});
+        const box = new St.BoxLayout({style_class: 'feder-pw-box', x_expand: true, x_align: Clutter.ActorAlign.CENTER});
+        row.add_child(box);
+        this._pwBindings = [];
+        const btns = [];
+        for (const [name, iconName, prop, run] of POWER) {
+            const inner = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_align: Clutter.ActorAlign.CENTER});
+            const circle = new St.Bin({style_class: 'feder-pw-circle', x_align: Clutter.ActorAlign.CENTER,
+                child: new St.Icon({icon_name: iconName, style_class: 'feder-pw-icon', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER})});
+            inner.add_child(circle);
+            inner.add_child(new St.Label({text: name, style_class: 'feder-pw-label', x_align: Clutter.ActorAlign.CENTER}));
+            const b = new St.Button({style_class: 'feder-pw-btn', child: inner, can_focus: true, accessible_name: name});
+            b.connect('clicked', () => {
+                menu.close?.();
+                Main.panel.closeQuickSettings();
+                run(actions);
+            });
+            this._pwBindings.push(actions.bind_property(prop, b, 'visible', GObject.BindingFlags.SYNC_CREATE));
+            box.add_child(b);
+            btns.push(b);
+        }
+        const sync = () => {
+            row.visible = btns.some(b => b.visible);
+        };
+        btns.forEach(b => b.connect('notify::visible', sync));
+        sync();
+        menu.addMenuItem(row, 0);
+        const sep = new PopupMenu.PopupSeparatorMenuItem();
+        menu.addMenuItem(sep, 1);
+        this._pwRow = row;
+        this._pwSep = sep;
+        // GNOME-Einträge verstecken; GNOME blendet sie bei Änderungen wieder ein → gleich wieder aus
+        this._pwHidden = orig.map(it => {
+            it.visible = false;
+            return [it, it.connect('notify::visible', () => it.visible && (it.visible = false))];
+        });
+    }
+
+    _removePower() {
+        if (!this._pwRow)
+            return;
+        this._pwBindings.forEach(b => b.unbind());
+        const actions = SystemActions.getDefault();
+        const props = ['can-restart', 'can-power-off', 'can-logout'];
+        this._pwHidden.forEach(([it, id], i) => {
+            it.disconnect(id);
+            it.visible = actions[props[i].replace(/-(.)/g, (_m, c) => c.toUpperCase())] ?? true;
+        });
+        this._pwRow.destroy();
+        this._pwSep.destroy();
+        this._pwRow = this._pwSep = null;
+        this._pwHidden = this._pwBindings = [];
     }
 
     _toggles() {
@@ -175,6 +269,11 @@ export default class FederSchnellmenue extends Extension {
         else
             toggles.forEach(t => !this._orig.includes(t) && this._orig.push(t));
         const conf = readConf();
+        try {
+            this._addPower();
+        } catch (e) {
+            logError(e, 'feder-schnellmenue: Ein/Aus');
+        }
         try {
             this._setColor(conf.color);
         } catch (e) {

@@ -336,8 +336,8 @@ class Ring(Gtk.Overlay):
         cr.fill()
         cr.set_line_width(lw)
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
-        if self.mode == 'bad':
-            cr.set_source_rgb(0xBE / 255, 0x42 / 255, 0x5F / 255)
+        if self.mode in ('bad', 'warn'):
+            cr.set_source_rgb(*((0xBE / 255, 0x42 / 255, 0x5F / 255) if self.mode == 'bad' else (0xB5 / 255, 0x81 / 255, 0x18 / 255)))
             cr.arc(cx, cy, r, 0, 2 * 3.14159265)
             cr.stroke()
             return
