@@ -271,7 +271,7 @@ class Window(Adw.ApplicationWindow):
             a['status'].set_label('Leg jetzt deinen Finger auf den Sensor.')
             a['status'].set_visible(True)
         elif 'face' in low or 'howdy' in low or 'dark' in low:
-            a['status'].set_label('Gesicht nicht erkannt. Leg den Finger auf oder warte aufs Passwortfeld.')
+            a['status'].set_label('Gesicht nicht erkannt.')
             a['status'].set_visible(True)
 
     def _auth_close(self):
@@ -663,8 +663,7 @@ class Window(Adw.ApplicationWindow):
         detail.set_margin_top(10)
         detail.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         detail.set_max_width_chars(70)
-        if not groups:
-            p.body.append(detail)
+        # keine Rohausgaben (dnf, flatpak …) anzeigen (Lia 28.12.: wenig Erklärtexte)
         gmarks = []
         if groups:
             gbox = Gtk.Box(spacing=44, halign=Gtk.Align.CENTER, margin_top=44)
@@ -865,7 +864,7 @@ class Window(Adw.ApplicationWindow):
             ring.add('ok', icon('check', TEXT, 52, 1.4))
             ring.set('ok', 'ok')
             p.body.append(ring)
-            p.heading('Erledigt', 'Neue Symbole und Namen erscheinen erst nach dem Ab- und Anmelden.', top=26)
+            p.heading('Erledigt', 'Wirkt nach dem Ab- und Anmelden.', top=26)
             p.buttons(button('Später', 'second', lambda: self.go(back), 236),
                       button('Ab- und anmelden', 'main', lambda: start(['gnome-session-quit', '--logout', '--no-prompt']), 236))
             self.put('result', p)
@@ -885,7 +884,7 @@ class Window(Adw.ApplicationWindow):
             ring.add('x', icon('cross', RASP, 52, 1.6))
             ring.set('bad', 'x')
             if cancelled:
-                p.heading('Abgebrochen', 'Was schon fertig war, bleibt so.', top=26)
+                p.heading('Abgebrochen', '', top=26)
             else:
                 p.heading(plural(len(failed), 'Schritt hat', 'Schritte haben') + ' nicht geklappt', '', top=26)
         else:
@@ -893,7 +892,7 @@ class Window(Adw.ApplicationWindow):
             ring.set('ok', 'ok')
             n = len(steps)
             p.heading('Erledigt' if n == 1 else 'Alles erledigt',
-                      'Den Rest erledigt das Terminal, das sich gerade geöffnet hat' if term else
+                      'Rest läuft im Terminal' if term else
                       '', top=26)
         # je Schritt eine Zeile: geklappt, nicht geklappt (mit Grund) oder im Terminal
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, halign=Gtk.Align.CENTER)

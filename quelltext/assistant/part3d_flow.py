@@ -229,7 +229,7 @@ def home_welcome(self):
     ring.add('g', icon('feather', PETROL, 64, 1.3))
     ring.set('ok', 'g')
     p.body.append(ring)
-    p.heading('Willkommen', 'Assistant richtet diesen Rechner ein.', top=28)
+    p.heading('Willkommen', '', top=28)
     p.buttons(button('Einrichtung starten', 'main', lambda: self.setup_overview(), 300))
     self.put('home', p)
 
@@ -453,7 +453,6 @@ def konfig_row(self, s):
             right.append(label('Nicht eingerichtet', 'muted'))
         right.append(icon('out', PETROL, 16))
         fn = SETUP_WINDOWS[s.id]
-        detail = {'finger': 'Öffnet Einstellungen › Benutzer', 'gesicht': 'Öffnet FaceID'}[s.id]
         act = lambda fn=fn: (setattr(self, 'recheck', True), fn())
     elif s.kind == 'A' and undo and s.status in ('ok', 'offen', 'opt'):
         sw = Gtk.Switch(active=s.status == 'ok', valign=Gtk.Align.CENTER)
@@ -502,7 +501,7 @@ def konfig_row(self, s):
     ib = Gtk.Box(width_request=28, valign=Gtk.Align.CENTER)
     ib.append(icon(g, TEXT2, 22, 1.5))
     inner.append(ib)
-    t = text_rows(s.name, detail or short_explain(s.explain))
+    t = text_rows(s.name, detail)
     t.get_last_child().set_ellipsize(Pango.EllipsizeMode.END)
     inner.append(t)
     inner.append(right)
@@ -511,10 +510,8 @@ def konfig_row(self, s):
         b = Gtk.Button()
         b.add_css_class('kcardbtn')
         b.set_child(inner)
-        b.set_tooltip_text(s.explain)
         b.connect('clicked', lambda *_: act())
         return b
-    inner.set_tooltip_text(s.explain)
     return inner
 
 
@@ -642,7 +639,7 @@ def prep_confirm(self):
     t = label('PREPARATION', 'tag', center=True)
     t.set_margin_top(24)
     p.body.append(t)
-    p.heading('Einmal bestätigen', 'Gesicht, Finger oder Passwort. Danach läuft alles ohne weitere Abfrage.', top=8)
+    p.heading('Einmal bestätigen', '', top=8)
     self.prep_status = p.sub
     if ask_kb:
         q = label('Hat dein Festplatten-Passwort y, z, Umlaute oder Sonderzeichen?', 'row-detail', center=True)
@@ -815,7 +812,7 @@ def flow_finish(self):
     ring.add('ok', icon('check', TEXT, 50, 1.4))
     ring.set('ok', 'ok')
     p.body.append(ring)
-    p.heading('Fertig', 'Einmal ab- und anmelden, damit Dock, Symbole und Erweiterungen erscheinen.', top=24)
+    p.heading('Fertig', 'Einmal ab- und anmelden.', top=24)
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, halign=Gtk.Align.CENTER, margin_top=24)
     box.set_size_request(420, -1)
     if failed:
@@ -860,7 +857,6 @@ def a_background(self):
     h = label('Hintergrund', 'h1', center=True)
     h.set_margin_top(84)
     p.body.append(h)
-    p.body.append(label('Hell und dunkel wechseln automatisch mit dem Stil.', 'sub', center=True))
     grid = Gtk.Grid(column_spacing=14, row_spacing=14, halign=Gtk.Align.CENTER, margin_top=44)
     cur = STATE.get('wahl', {}).get('hintergrund')
     for i, (name, stem) in enumerate(BACKGROUNDS):
