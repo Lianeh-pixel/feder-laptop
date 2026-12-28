@@ -77,6 +77,13 @@ step() {
       printf '%s\n' '# Feder Assistant: Anmeldebild (Zurück löscht diese Datei)' '[org/gnome/shell]' \
         "enabled-extensions=['feder-anmeldebild@lianehpixel.github.io']" > /etc/dconf/db/gdm.d/98-feder-anmeldebild
       dconf update ;;
+    firefox-theme)
+      # Firefox-Theme „Linie“ (unsigniert): geht nur mit dem Fedora-Paket, als App-weite Erweiterung
+      [ -x /usr/lib64/firefox/firefox ] || { echo "Firefox nicht als Fedora-Paket installiert"; return 2; }
+      install -D -o root -g root -m644 /usr/share/feder-assistant/firefox/linie@lia-themes.xpi \
+        /usr/lib64/firefox/browser/extensions/linie@lia-themes.xpi ;;
+    firefox-theme-weg)
+      rm -f /usr/lib64/firefox/browser/extensions/linie@lia-themes.xpi ;;
     anmeldehintergrund-weg)
       rm -f /etc/dconf/db/gdm.d/98-feder-anmeldebild /usr/share/feder-assistant/anmeldebild.jpg
       rm -rf /usr/share/gnome-shell/extensions/feder-anmeldebild@lianehpixel.github.io

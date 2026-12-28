@@ -8,14 +8,46 @@ class Job:
         self.kind, self.label, self.payload = kind, label, payload
 
 
+RAW_HINT = re.compile(r'^(error|warning|failed|fehler:|e:|curl|cannot|could not|can.t|unable|no such|unexpected|traceback|no space|permission denied)|https?://|\.(py|sh)\b', re.I)
+
+
+def nice_reason(msg):
+    """Rohe Ausgaben von dnf, flatpak, curl … in einen kurzen deutschen Grund übersetzen (Lia: keine Rohausgaben)."""
+    m = (msg or '').strip()
+    if not m:
+        return 'Hat nicht geklappt'
+    low = m.lower()
+    if not RAW_HINT.search(m) and not re.search(r'[A-Za-z]{3,} (the|to|for|of|not|is) ', m):
+        return m[:70]  # schon ein eigener, deutscher Text
+    if 'flathub' in low:
+        return 'Keine Verbindung zu Flathub'
+    if any(x in low for x in ('resolve', 'timed out', 'timeout', 'network', 'connection', 'download', "can't load uri", 'curl', 'unreachable')):
+        host = re.search(r'https?://([^/\s"\']+)', m)
+        h = host.group(1) if host else ''
+        for name, key in (('Flathub', 'flathub'), ('GitHub', 'github'), ('extensions.gnome.org', 'extensions.gnome.org'),
+                          ('Brave', 'brave'), ('Fedora', 'fedoraproject')):
+            if key in low or (len(h) >= 2 and key.startswith(h.split('.')[0][:len(key)])):
+                return f'Keine Verbindung zu {name}'
+        return 'Keine Internetverbindung'
+    if 'space' in low and ('no ' in low or 'left' in low):
+        return 'Kein Speicherplatz frei'
+    if 'permission' in low or 'not authorized' in low:
+        return 'Keine Berechtigung'
+    return 'Hat nicht geklappt'
+
+
 def fail_note(sid, msg):
-    """Grund, warum ein Schritt nicht geklappt hat: steht danach in der Zeile in den Einstellungen."""
-    STATE.setdefault('gruende', {})[sid] = (msg or 'Hat nicht geklappt')[:70]
+    """Grund, warum ein Schritt nicht geklappt hat: steht danach in der Zeile in den Einstellungen. Rohtext nur im Protokoll."""
+    nice = nice_reason(msg)
+    if msg and nice != (msg or '').strip()[:70]:
+        log(f'{sid}: {msg}')
+    STATE.setdefault('gruende', {})[sid] = nice
     save_state(STATE)
 
 
 def fail_reason(sid):
-    return STATE.get('gruende', {}).get(sid)
+    r = STATE.get('gruende', {}).get(sid)
+    return nice_reason(r) if r else None
 
 
 class Step:
@@ -163,6 +195,8 @@ def open_apps_to_close(steps):
             if s.id == 'capture' and any(has_children(pid) for pid, _a in procs):
                 continue  # laufende Aufnahme: nie schließen, wird übersprungen
             out.append((s.id, s.name.replace('Feder ', '')))
+        elif s.id in ('firefox', 'firefox-zurueck') and ff_main_procs():
+            out.append(('firefox', 'Firefox'))
     return out
 
 
@@ -2344,10 +2378,66 @@ def qs_conf_write(order, hidden, color):
     os.replace(tmp, QS_CONF)
 
 
+def ext_state(uuid):
+    """Zustand der Erweiterung in der laufenden Shell (ACTIVE, INACTIVE, ERROR …), None wenn unbekannt."""
+    code, out = run(['gnome-extensions', 'info', uuid], 10, dict(os.environ, LC_ALL='C'))
+    m = re.search(r'State:\s*([A-Z_ ]+)', out)
+    return m.group(1).strip() if code == 0 and m else None
+
+
+def shell_started():
+    """Startzeit der eigenen GNOME Shell (Sekunden seit 1970), None wenn keine läuft."""
+    try:
+        btime = int(next(x for x in open('/proc/stat') if x.startswith('btime')).split()[1])
+        tick = os.sysconf('SC_CLK_TCK')
+        for pid, _a in find_procs(('gnome-shell',)):
+            return btime + int(open(f'/proc/{pid}/stat').read().rsplit(')', 1)[1].split()[19]) / tick
+    except (OSError, StopIteration, ValueError, IndexError):
+        pass
+    return None
+
+
+def qs_needs_relogin():
+    """Die Shell läuft schon länger als die Datei da ist: sie kennt nur die alte Fassung (lädt neue erst nach dem Abmelden)."""
+    t, f = shell_started(), os.path.join(QS_DIR, 'extension.js')
+    return bool(t and os.path.exists(f) and os.stat(f).st_mtime > t)
+
+
+def qs_enable_after_login():
+    """Einmaliger Autostart: schaltet das Schnellmenü nach der nächsten Anmeldung ein (wie der Installer)."""
+    sh = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'schnellmenue-einschalten.sh')
+    auto = os.path.join(HOME, '.config', 'autostart', 'feder-schnellmenue-einschalten.desktop')
+    os.makedirs(os.path.dirname(sh), exist_ok=True)
+    os.makedirs(os.path.dirname(auto), exist_ok=True)
+    open(sh, 'w').write(f'#!/bin/sh\nsleep 5\ngnome-extensions enable {QS_UUID}\nrm -f "$HOME/.config/autostart/feder-schnellmenue-einschalten.desktop"\n')
+    os.chmod(sh, 0o755)
+    open(auto, 'w').write(f'[Desktop Entry]\nType=Application\nName=Schnellmenü einschalten\nNoDisplay=true\nExec={sh}\n')
+
+
+def qs_apply():
+    """Nach „Übernehmen“: läuft die Erweiterung nicht, wieder einschalten. True = wirkt erst nach dem Ab- und Anmelden."""
+    if TEST:
+        return False
+    st = ext_state(QS_UUID)
+    if st == 'ACTIVE' or st == 'ENABLED':
+        return qs_needs_relogin()
+    if not os.path.exists(os.path.join(QS_DIR, 'extension.js')) or qs_needs_relogin():
+        # alte Fassung evtl. noch geladen: jetzt einschalten könnte sie wieder starten → erst nach der Anmeldung
+        if os.path.isdir(QS_SRC):
+            shutil.rmtree(QS_DIR, ignore_errors=True)
+            shutil.copytree(QS_SRC, QS_DIR)
+        qs_enable_after_login()
+        return True
+    schnellmenue_jobs()[0].payload()
+    return ext_state(QS_UUID) not in ('ACTIVE', 'ENABLED')
+
+
 def chk_schnellmenue():
     if not os.path.isdir(QS_SRC) and not TEST:
         return 'passt-nicht'
     ok = os.path.exists(os.path.join(QS_DIR, 'extension.js')) and QS_UUID in _enabled_exts()
+    if ok and not TEST and ext_state(QS_UUID) not in (None, 'ACTIVE', 'ENABLED'):
+        ok = False  # eingetragen, läuft aber nicht (z. B. per gnome-extensions disable aus)
     if ok and (read(os.path.join(QS_DIR, 'extension.js')) != read(os.path.join(QS_SRC, 'extension.js'))
                or _graw('org.gnome.shell', 'always-show-log-out') == 'false'):
         return 'update'
@@ -2396,6 +2486,272 @@ def schnellmenue_undo():
             mark('qst-war-an', False)
         return True, ''
     return [Job('user', 'Schnellmenü wie vorher', work)]
+
+
+# ---------------------------------------------------------------- Firefox im Feder-Design (Lia 28.12., Skript „Linie“ aus Projekt „Apps“)
+# Theme „Linie“ (unsigniert, nur Fedora-Paket), aktiver Tab unterstrichen, Platz unter Lesezeichen, Konto-Symbol aus, Größe 1.3.
+# Eigene Abschnitte in userChrome.css und user.js stehen zwischen Markierungen; alles andere in den Dateien bleibt.
+FF_DIR = '/usr/lib64/firefox'
+FF_ID = 'linie@lia-themes'
+FF_XPI = f'{FF_DIR}/browser/extensions/{FF_ID}.xpi'
+FF_XPI_SRC = f'/usr/share/feder-assistant/firefox/{FF_ID}.xpi'
+FF_SIZE = '1.3'
+FF_BLOCK_CSS = ('/* >>> Feinschliff (Firefox-Themes) */', '/* <<< Feinschliff (Firefox-Themes) */')
+FF_BLOCK_JS = ('// >>> Feinschliff (Firefox-Themes)', '// <<< Feinschliff (Firefox-Themes)')
+FF_CSS = '''/* Aktiver Tab nur unterstrichen */
+.tabbrowser-tab > .tab-stack > .tab-background[selected]:not([multiselected]) {
+  background: linear-gradient(#5CC3C7, #5CC3C7) center bottom / calc(100% - 16px) 2px no-repeat !important;
+  outline-color: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+/* Platz unter der Lesezeichenleiste */
+#PersonalToolbar:not([collapsed="true"]) {
+  padding-bottom: 8px !important;
+  max-height: none !important;
+}
+/* Konto-Symbol ausblenden (Anmeldung bleibt) */
+#fxa-toolbar-menu-button { display: none !important; }
+'''
+
+
+def ff_profiles(with_prefs=True):
+    """Alle Firefox-Profile (alter und neuer Speicherort)."""
+    out = []
+    for d in (os.path.join(HOME, '.mozilla', 'firefox'), os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.join(HOME, '.config'), 'mozilla', 'firefox')):
+        ini = os.path.join(d, 'profiles.ini')
+        for line in read(ini).replace('\r', '').splitlines():
+            if line.startswith('Path='):
+                p = line[5:].strip()
+                p = p if p.startswith('/') else os.path.join(d, p)
+                if os.path.isdir(p) and (not with_prefs or os.path.exists(os.path.join(p, 'prefs.js'))) and p not in out:
+                    out.append(p)
+    return out
+
+
+def ff_main_procs():
+    """Laufende Firefox-Hauptprozesse (ohne Inhaltsprozesse)."""
+    return [(pid, a) for pid, a in find_procs(('firefox', 'firefox-bin')) if '-contentproc' not in a and '--headless' not in a]
+
+
+def _ff_strip(text, block):
+    """Eigene Abschnitte entfernen, Rest unverändert."""
+    out, inside = [], False
+    for line in text.splitlines(keepends=True):
+        if line.startswith(block[0]):
+            inside = True
+        if not inside:
+            out.append(line)
+        if line.startswith(block[1]):
+            inside = False
+    return ''.join(out)
+
+
+def _ff_has_block(path, block):
+    t = read(path)
+    return block[0] in t and block[1] in t
+
+
+def _ff_write_block(path, block, body):
+    rest = _ff_strip(read(path), block)
+    if rest and not rest.endswith('\n'):
+        rest += '\n'
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(rest + block[0] + '\n' + body + block[1] + '\n')
+
+
+def _ff_remove_block(path, block):
+    if not os.path.exists(path):
+        return
+    rest = _ff_strip(read(path), block)
+    if rest.strip():
+        open(path, 'w', encoding='utf-8').write(rest)
+    else:
+        os.remove(path)
+
+
+def _ff_user_js(p):
+    """user.js: Stildatei erlauben und Größe 1.3, aber nichts doppelt, was dort schon selbst steht."""
+    u = os.path.join(p, 'user.js')
+    own = _ff_strip(read(u), FF_BLOCK_JS)
+    lines = []
+    if '"toolkit.legacyUserProfileCustomizations.stylesheets"' not in own:
+        lines.append('user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n')
+    if '"layout.css.devPixelsPerPx"' not in own:
+        lines.append(f'user_pref("layout.css.devPixelsPerPx", "{FF_SIZE}");\n')
+    if lines:
+        _ff_write_block(u, FF_BLOCK_JS, ''.join(lines))
+    else:
+        _ff_remove_block(u, FF_BLOCK_JS)
+
+
+def _ff_theme(p, ziel):
+    """Theme im Profil auswählen (Firefox muss zu sein). True, wenn aktiv."""
+    j = os.path.join(p, 'extensions.json')
+    try:
+        d = json.load(open(j, encoding='utf-8'))
+    except (OSError, ValueError):
+        return False
+    t = [a for a in d.get('addons', []) if a.get('type') == 'theme']
+    z = [a for a in t if a.get('id') == ziel]
+    if not z and ziel == FF_ID and d.get('schemaVersion') == 37:  # für dieses Profil neu: eintragen (wie im Skript, Firefox 162 geprüft)
+        n = int(time.time() * 1000)
+        z = [dict(id=ziel, syncGUID='{%s}' % uuid.uuid4(), version='1.0', type='theme', loader=None, updateURL=None, installOrigins=None,
+                  manifestVersion=2, optionsURL=None, optionsType=None, optionsBrowserStyle=True, aboutURL=None,
+                  defaultLocale=dict(name='Linie', description='Ruhiges Anthrazit mit feiner Farblinie', creator=None, developers=None,
+                                     translators=None, contributors=None),
+                  visible=True, active=False, userDisabled=True, appDisabled=False, embedderDisabled=False, installDate=n, updateDate=n,
+                  applyBackgroundUpdates=1, path=FF_XPI, skinnable=False, sourceURI=None, releaseNotesURI=None, softDisabled=False,
+                  foreignInstall=True, strictCompatibility=True, locales=[],
+                  targetApplications=[dict(id='toolkit@mozilla.org', minVersion='140.0', maxVersion=None)], targetPlatforms=[],
+                  signedDate=None, seen=True, dependencies=[], userPermissions=None, optionalPermissions=None, requestedPermissions=None,
+                  icons={}, iconURL=None, blocklistAttentionDismissed=False, blocklistState=0, blocklistURL=None, startupData=None,
+                  hidden=False, installTelemetryInfo=dict(source='app-global', method='sideload'), recommendationState=None,
+                  rootURI='jar:file://' + FF_XPI + '!/', location='app-global')]
+        d['addons'] += z
+        t += z
+    if not z:
+        return False
+    if not all(a.get('active') for a in z):
+        for a in t:
+            on = a['id'] == ziel
+            a['userDisabled'], a['active'] = not on, on
+            if on:
+                a['seen'] = True
+        with open(j + '.neu', 'w', encoding='utf-8') as f:
+            json.dump(d, f)
+        os.replace(j + '.neu', j)
+        c = os.path.join(p, 'addonStartup.json.lz4')
+        if os.path.exists(c):
+            os.remove(c)
+    q = os.path.join(p, 'prefs.js')
+    lines = [x for x in read(q).splitlines(keepends=True) if '"extensions.activeThemeID"' not in x]
+    lines.append(f'user_pref("extensions.activeThemeID", "{ziel}");\n')
+    open(q, 'w', encoding='utf-8').writelines(lines)
+    return True
+
+
+def _ff_theme_active(p):
+    return f'user_pref("extensions.activeThemeID", "{FF_ID}");' in read(os.path.join(p, 'prefs.js'))
+
+
+def ff_first_profile():
+    """Frisches System: Firefox einmal unsichtbar starten, damit es sein Profil anlegt."""
+    if ff_profiles():
+        return True
+    try:
+        pr = subprocess.Popen([f'{FF_DIR}/firefox', '--headless', '--no-remote', 'about:blank'], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd=HOME)
+    except OSError as e:
+        log(f'Firefox-Profil: {e}')
+        return False
+    end = time.time() + 40
+    while time.time() < end and not any(os.path.exists(os.path.join(p, 'extensions.json')) for p in ff_profiles()):
+        time.sleep(0.5)
+    time.sleep(2)
+    try:
+        os.killpg(pr.pid, signal.SIGTERM)
+        pr.wait(20)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return bool(ff_profiles())
+
+
+def chk_firefox():
+    if not os.path.exists(f'{FF_DIR}/firefox'):
+        return 'passt-nicht' if flatpak_ok('org.mozilla.firefox') else 'hide'
+    profs = ff_profiles()
+    try:
+        same = not os.path.exists(FF_XPI_SRC) or open(FF_XPI, 'rb').read() == open(FF_XPI_SRC, 'rb').read()
+    except OSError:
+        same = False
+    ok = (same and profs and all(
+          _ff_has_block(os.path.join(p, 'chrome', 'userChrome.css'), FF_BLOCK_CSS) and _ff_theme_active(p) for p in profs))
+    if ok:
+        return 'ok'
+    if marked('firefox') and not fail_reason('firefox'):  # war eingerichtet, z. B. nach einem Firefox-Update kaputt
+        fail_note('firefox', 'Design fehlt')
+    return 'offen'
+
+
+def firefox_jobs():
+    held = {'argv': []}
+
+    def close():
+        procs = ff_main_procs()
+        if not procs:
+            return True, ''
+        if 'firefox' not in CLOSE_OK:
+            return False, 'Firefox ist noch offen'
+        held['argv'] = [a for _p, a in procs]
+        if not close_procs(procs, 30):
+            held['argv'] = []
+            return False, 'Firefox ist noch offen'
+        return True, ''
+
+    def work():
+        if not ff_first_profile():
+            return False, 'Kein Firefox-Profil'
+        miss = []
+        for p in ff_profiles():
+            os.makedirs(os.path.join(p, 'chrome'), exist_ok=True)
+            _ff_write_block(os.path.join(p, 'chrome', 'userChrome.css'), FF_BLOCK_CSS, FF_CSS)
+            _ff_user_js(p)
+            if not _ff_theme(p, FF_ID):
+                miss.append(p)
+        if miss:
+            return False, 'Theme „Linie“ in Firefox einmal selbst wählen'
+        mark('firefox')
+        return True, ''
+
+    def again():
+        if held['argv']:
+            for p in ff_profiles():  # offene Tabs beim Start wiederherstellen
+                with open(os.path.join(p, 'prefs.js'), 'a', encoding='utf-8') as f:
+                    f.write('user_pref("browser.sessionstore.resume_session_once", true);\n')
+            reopen(held['argv'])
+        return True, ''
+    j = Job('user', 'Firefox wieder öffnen', again)
+    j.always = True
+    return [Job('root', 'Firefox-Design wird installiert', ['firefox-theme']), Job('user', 'Firefox wird geschlossen', close),
+            Job('user', 'Firefox wird eingerichtet', work), j]
+
+
+def firefox_undo():
+    held = {'argv': []}
+
+    def close():
+        procs = ff_main_procs()
+        if procs:
+            if 'firefox' not in CLOSE_OK:
+                return False, 'Firefox ist noch offen'
+            held['argv'] = [a for _p, a in procs]
+            if not close_procs(procs, 30):
+                held['argv'] = []
+                return False, 'Firefox ist noch offen'
+        return True, ''
+
+    def work():
+        for p in ff_profiles():
+            _ff_theme(p, 'default-theme@mozilla.org')
+            _ff_remove_block(os.path.join(p, 'chrome', 'userChrome.css'), FF_BLOCK_CSS)
+            _ff_remove_block(os.path.join(p, 'user.js'), FF_BLOCK_JS)
+            q = os.path.join(p, 'prefs.js')  # nur Werte, die user.js gesetzt hat; eigene in user.js setzt Firefox wieder
+            keep = [x for x in read(q).splitlines(keepends=True)
+                    if '"layout.css.devPixelsPerPx"' not in x and '"toolkit.legacyUserProfileCustomizations.stylesheets"' not in x]
+            open(q, 'w', encoding='utf-8').writelines(keep)
+        mark('firefox', False)
+        STATE.get('gruende', {}).pop('firefox', None)
+        save_state(STATE)
+        return True, ''
+
+    def again():
+        reopen(held['argv'])
+        return True, ''
+    j = Job('user', 'Firefox wieder öffnen', again)
+    j.always = True
+    return [Job('user', 'Firefox wird geschlossen', close), Job('user', 'Firefox wie vorher', work),
+            Job('root', 'Firefox-Design wird entfernt', ['firefox-theme-weg']), j]
 
 
 def build_steps():
@@ -2454,6 +2810,9 @@ def build_steps():
     add(Step('bitwarden', 'Anmeldung', 'Bitwarden', 'S',
              'Installiert Bitwarden und hilft dir, das Entsperren mit Gesicht und Finger einzuschalten.', chk_bitwarden,
              assist='bitwarden', open_cmd=open_flatpak('com.bitwarden.desktop')))
+    st = Step('firefox', A, 'Firefox', 'A', 'Firefox im Feder-Design.', chk_firefox, firefox_jobs)
+    st.undo = firefox_undo
+    add(st)
     add(Step('brave', A, 'Brave', 'L', 'Browser, auch für die Streaming-Apps.', chk_app('com.brave.Browser', ('brave-browser',)),
              lambda: [Job('root', 'Brave wird installiert', ['brave'])], open_cmd=['brave-browser']))
     add(Step('webapps', A, 'Web-Apps', 'A',
@@ -2671,6 +3030,7 @@ CURSORS = [('Punkt', 'Punkt'), ('Tropfen', 'Tropfen'), ('Zeiger', 'Zeiger'), ('P
 
 # feste Werte nur für Bildschirmfotos (FEDER_ASSISTANT_TEST=1)
 TEST_STATUS = {
+    'firefox': 'offen',
     'passwortmanager': 'ok',
     'updates': 'offen', 'flathub': 'ok', 'tastatur': 'offen', 'inter': 'offen', 'energie': 'ok', 'zuklappen': 'offen',
     'wecken': 'testen', 'finger': 'ok', 'gesicht': 'ok', 'bitwarden': 'ok', 'brave': 'ok', 'claude': 'ok',

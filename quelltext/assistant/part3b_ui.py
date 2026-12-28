@@ -1142,8 +1142,10 @@ class Window(Adw.ApplicationWindow):
                 if self.flow is not None:
                     self.flow['failed']['bitwarden'] = True
                 fail_note('passwortmanager', 'Bitwarden · nicht installiert' if not (flatpak_ok('com.bitwarden.desktop') or rpm_ok('bitwarden')) else 'Bitwarden · Entsperren fehlt')
-                q = self.assist_page('lock', RASP, 'Bitwarden', 'Einrichten hat nicht geklappt', 'Details stehen im Protokoll.')
-                q.buttons(button('Überspringen', 'second', lambda: self.go('steps'), 236), button('Nochmal', 'main', self.a_bitwarden, 236))
+                q = self.assist_page('lock', RASP, 'Bitwarden', 'Einrichten hat nicht geklappt',
+                                     fail_reason('passwortmanager') or 'Hat nicht geklappt')
+                q.buttons(button('Protokoll', 'second', lambda: open_url('file://' + LOG_FILE), 200),
+                          button('Überspringen', 'second', lambda: self.go('steps'), 200), button('Nochmal', 'main', self.a_bitwarden, 200))
                 self.put('assist', q)
                 return
             p = self.assist_page('lock', OCHER, 'Bitwarden · Schritt 3 von 3',

@@ -11,14 +11,14 @@ PREP_GROUPS = [
     ('System', ['updates', 'tastatur', 'startbildschirm', 'inter', 'skalierung', 'barrierefreiheit', 'zuklappen', 'wecken']),
     ('Apps', ['flathub', 'brave', 'claude', 'discord', 'proton', 'steam', 'capture', 'control', 'editor', 'faceid',
               'files', 'notes', 'office', 'printer', 'webapps']),
-    ('Abschluss', ['autostart', 'symbole', 'ordnen']),
+    ('Abschluss', ['firefox', 'autostart', 'symbole', 'ordnen']),
 ]
 PREP_IDS = [i for _, ids in PREP_GROUPS for i in ids]
 PREP_SUMMARY = {'Design': 'Hintergrund, Mauszeiger, Dock, Symbole, Erweiterungen',
                 'Energie': 'Energiesparen, Akku schonen, Akku in Prozent',
                 'System': 'Updates, Tastatur, Startbildschirm, Inter, Anzeige, Zuklappen, Wecken',
                 'Apps': 'Flathub, alle Apps und Web-Apps',
-                'Abschluss': 'Apps beim Anmelden, Feder-Symbole, App-Übersicht ordnen'}
+                'Abschluss': 'Firefox, Apps beim Anmelden, Feder-Symbole, App-Übersicht ordnen'}
 PHASE_STEPS = {1: ['finger', 'gesicht'], 2: ['passwortmanager', 'bitwarden', 'wiederherstellung'], 3: ['cloud', 'cloudsystem', 'verschluesseln', 'tresor'],
                4: ['secureboot']}
 PHASE_TEXT = ['Design, Energie, System, Apps', 'Finger, Gesicht', 'Passwortmanager, Wiederherstellungsschlüssel',
@@ -295,7 +295,8 @@ def _stepper(self, cur):
                 and next((s.status for s in self.steps if s.id == x), 'offen') not in ('ok', 'hide') for x in self.phase_ids(i)):
             st = 'fail'
         if i == len(PHASES) - 1 and cur >= i:  # Secure Boot ist freiwillig: kein drehender Kreis auf der Fertig-Seite
-            st = 'done' if not self.phase_open(i) else ''
+            sbs = next((s.status for s in self.steps if s.id == 'secureboot'), 'hide')
+            st = '' if sbs in ('hide', 'passt-nicht') or self.phase_open(i) else 'done'  # ohne UEFI: kein Haken
         c = mark_circle(st, 18)
         c.set_halign(Gtk.Align.CENTER)
         col.append(c)
@@ -735,6 +736,8 @@ def konfig_detail(self, s):
     if s.id == 'autostart' and s.status == 'ok':
         on = [n for n, _src, _dst, o in autostart_candidates() if o]
         return ', '.join(on) if on else 'Keine'
+    if s.id == 'firefox' and s.status == 'ok':
+        return 'Linie'
     if s.id == 'passwortmanager' and s.status == 'ok':
         return pm_name()
     if s.id == 'cloudsystem':
@@ -766,7 +769,7 @@ SECTIONS = {
                  ('Oberfläche', ['leiste', 'schnellmenue', 'appuebersicht', 'pfeiltasten', 'uhr', 'symbolschrift', 'designopt'])],
     'Apps': [('Allgemein', ['flathub', 'autostart', 'webapps']),
              ('Feder-Apps', ['capture', 'control', 'editor', 'faceid', 'files', 'notes', 'office', 'printer', 'tresor']),
-             ('Weitere Apps', ['brave', 'claude', 'discord', 'proton', 'steam', 'chiaki'])],
+             ('Weitere Apps', ['firefox', 'brave', 'claude', 'discord', 'proton', 'steam', 'chiaki'])],
     'System': [('Updates', ['updates']), ('Anzeige', ['skalierung', 'barrierefreiheit']), ('Energie', ['energie', 'akku', 'akkuprozent', 'zuklappen', 'wecken']),
                ('Start und Sicherheit', ['tastatur', 'startbildschirm', 'secureboot'])],
     'Anmeldung': [('Entsperren', ['finger', 'gesicht']), ('Passwörter', ['passwortmanager', 'bitwarden', 'wiederherstellung']),
@@ -868,7 +871,7 @@ def konfig_hero(self, cat):
 
 # Echte App-Symbole in den Zeilen (Lia 28.12.): Starter-ID, sonst gleicher Name in der App-Übersicht
 APP_DESKTOP = {
-    'brave': ('com.brave.Browser', 'brave-browser'), 'discord': ('com.discordapp.Discord', 'discord'),
+    'firefox': ('org.mozilla.firefox', 'firefox'), 'brave': ('com.brave.Browser', 'brave-browser'), 'discord': ('com.discordapp.Discord', 'discord'),
     'proton': ('me.proton.Mail', 'proton-mail'), 'steam': ('com.valvesoftware.Steam', 'steam'),
     'chiaki': ('io.github.streetpea.Chiaki4deck',), 'claude': ('claude-desktop', 'Claude'),
     'control': ('io.github.lianehpixel.FederControl',), 'faceid': ('io.github.lianehpixel.FaceID',),
@@ -882,7 +885,7 @@ _APP_ICONS = {}
 APP_TIPS = {
     'capture': 'Bildschirmfotos und Aufnahmen', 'control': 'Updates und Systempflege', 'editor': 'Texte bearbeiten',
     'faceid': 'Gesichtserkennung einrichten', 'files': 'Dateien mit Ordnerbildern', 'notes': 'Aufgaben und Notizen',
-    'office': 'Texte, Tabellen, Präsentationen', 'printer': 'Drucken und Scannen', 'tresor': 'Verschlüsselte Cloud-Ordner',
+    'firefox': 'Browser im Feder-Design', 'office': 'Texte, Tabellen, Präsentationen', 'printer': 'Drucken und Scannen', 'tresor': 'Verschlüsselte Cloud-Ordner',
     'brave': 'Browser', 'claude': 'Claude am Laptop', 'discord': 'Chat und Sprache', 'proton': 'E-Mail',
     'steam': 'Spiele', 'chiaki': 'PS5 am Laptop spielen', 'webapps': 'Streaming und Maps als Apps',
     'autostart': 'Apps beim Anmelden starten', 'flathub': 'Quelle für Apps',
@@ -972,7 +975,8 @@ def konfig_row(self, s):
         right.append(icon('out', PETROL, 16))
         fn = SETUP_WINDOWS[s.id]
         act = lambda fn=fn: (setattr(self, 'recheck', True), fn())
-    elif s.kind == 'A' and undo and s.status in ('ok', 'offen', 'opt') and not (s.id in CHANGEABLE and s.status == 'ok'):
+    elif s.kind == 'A' and undo and s.status in ('ok', 'offen', 'opt') and not (s.id in CHANGEABLE and s.status == 'ok') \
+            and not (s.status == 'offen' and fail_reason(s.id)):
         sw = Gtk.Switch(active=s.status == 'ok', valign=Gtk.Align.CENTER)
 
         def toggled(w, _p, s=s):
@@ -1025,7 +1029,7 @@ def konfig_row(self, s):
     inner = Gtk.Box(spacing=16)
     g = STEP_GLYPH.get(s.id, 'system')
     ib = Gtk.Box(width_request=28, valign=Gtk.Align.CENTER)
-    gi_ = app_icon(s) if s.kind == 'L' else None
+    gi_ = app_icon(s) if s.kind == 'L' or s.id == 'firefox' else None
     if gi_:
         img = Gtk.Image.new_from_gicon(gi_)
         img.set_pixel_size(28)
@@ -1990,7 +1994,23 @@ def a_quick(self):
 
     def apply():
         qs_conf_write([x['id'] for x in items], sorted(hidden), farbe['v'])
-        self.go('home')
+
+        def done(later):
+            if later is not True:
+                self.update_home()
+                return self.go('home')
+            r = Page(self)
+            ring = Ring(220)
+            ring.set_margin_top(56)
+            ring.add('ok', icon('check', TEXT, 52, 1.4))
+            ring.set('ok', 'ok')
+            r.body.append(ring)
+            r.heading('Gespeichert', 'Wirkt nach dem Ab- und Anmelden.', top=26)
+            r.buttons(button('Später', 'second', lambda: self.go('home'), 236),
+                      button('Ab- und anmelden', 'main', lambda: start(['gnome-session-quit', '--logout', '--no-prompt']), 236))
+            self.put('result', r)
+            self.update_home()
+        self.bg(qs_apply, done)
 
     def standard():
         if os.path.exists(QS_CONF):
