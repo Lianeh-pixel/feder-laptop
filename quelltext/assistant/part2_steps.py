@@ -58,6 +58,8 @@ APP_PROCS = {
 # Nur diese dürfen per SIGTERM geschlossen werden: dabei geht nachweislich nichts verloren (kein Text, keine laufende Arbeit).
 # Alle anderen bleiben offen und werden mit „X ist noch offen“ übersprungen (Lia/Koordinator 28.12.).
 SAFE_CLOSE = {'faceid', 'printer'}
+CLOSE_OK = set()        # vom Nutzer vor dem Lauf freigegeben („Weiter“): Schritt-IDs bzw. Flatpak-IDs
+_FLATPAK_UPDATES = {}   # zuletzt gefundene Flatpak-Updates, damit der Lauf nicht zweimal sucht
 
 
 def safe_to_close(sid, argv):
@@ -116,6 +118,41 @@ def reopen(argvs):
             log(f'Wiederöffnen {argv[0]}: {e}')
 
 
+def has_children(pid):
+    """Läuft unter dem Prozess noch etwas (z. B. eine Aufnahme)?"""
+    try:
+        for t in os.listdir(f'/proc/{pid}/task'):
+            if open(f'/proc/{pid}/task/{t}/children').read().strip():
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def flatpak_updates(refresh=True):
+    if refresh or 'apps' not in _FLATPAK_UPDATES:
+        code, out = run(['flatpak', 'remote-ls', '--updates', '--app', '--columns=application'], 120)
+        _FLATPAK_UPDATES['apps'] = set(out.split()) if code == 0 else set()
+    return _FLATPAK_UPDATES['apps']
+
+
+def open_apps_to_close(steps):
+    """Offene Apps, die für den Lauf geschlossen werden müssten und Ungespeichertes haben könnten: [(schlüssel, name)]."""
+    out = []
+    for s in steps:
+        if s.id == 'updates':
+            ups = flatpak_updates()
+            out += [(a, flatpak_name(a)) for a in sorted(flatpak_running()) if a in ups]
+        elif getattr(s, 'update', False) and s.id in APP_PROCS:
+            procs = find_procs(APP_PROCS[s.id])
+            if not procs or all(safe_to_close(s.id, a) for _p, a in procs):
+                continue
+            if s.id == 'capture' and any(has_children(pid) for pid, _a in procs):
+                continue  # laufende Aufnahme: nie schließen, wird übersprungen
+            out.append((s.id, s.name.replace('Feder ', '')))
+    return out
+
+
 def close_reopen_jobs(name, names, jobs, sid=''):
     held = {'argv': []}
 
@@ -124,8 +161,9 @@ def close_reopen_jobs(name, names, jobs, sid=''):
         if not procs:
             return True, ''
         if not all(safe_to_close(sid, a) for _p, a in procs):
-            # könnte Ungespeichertes haben: nicht anfassen, Update überspringen
-            return False, f'{name} ist noch offen'
+            # könnte Ungespeichertes haben: nur nach „Weiter“ schließen, laufende Aufnahme nie
+            if sid not in CLOSE_OK or (sid == 'capture' and any(has_children(pid) for pid, _a in procs)):
+                return False, f'{name} ist noch offen'
         held['argv'] = [a for _p, a in procs]
         if not close_procs(procs):
             held['argv'] = []
@@ -1102,14 +1140,20 @@ def chk_updates():
 
 def job_updates():
     def flat():
-        # Offene Apps mit Update werden nicht geschlossen (könnten Ungespeichertes haben) und übersprungen
-        code, out = run(['flatpak', 'remote-ls', '--updates', '--app', '--columns=application'], 120)
-        updates = set(out.split()) if code == 0 else set()
-        still = sorted(a for a in flatpak_running() if a in updates)
+        # Offene Apps mit Update: nur nach „Weiter“ normal schließen, aktualisieren, wieder öffnen; sonst weglassen
+        updates = flatpak_updates(refresh=False)
+        running = {a: pids for a, pids in flatpak_running().items() if a in updates}
+        closed, still = [], []
+        for app, pids in sorted(running.items()):
+            if app in CLOSE_OK and close_procs([(x, None) for x in pids]):
+                closed.append(app)
+            else:
+                still.append(app)
         cmd = ['flatpak', 'update', '-y', '--noninteractive']
         if still:
             cmd += sorted(updates - set(still))
         code, out = run_live(cmd, 3600) if not still or len(cmd) > 4 else (0, '')
+        reopen([['flatpak', 'run', x] for x in closed])
         STATE['updates_um'] = time.time()
         save_state(STATE)
         if code == 0 and still:

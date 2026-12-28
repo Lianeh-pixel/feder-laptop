@@ -638,6 +638,28 @@ class Window(Adw.ApplicationWindow):
 
     # ---------- Ausführen
     def run_steps(self, steps, back='steps', after=None, groups=None):
+        """Vorher einmal fragen, ob offene Apps fürs Update geschlossen werden dürfen (Lia 28.12.)."""
+        if self.busy:
+            return
+        self.busy = True
+        CLOSE_OK.clear()
+
+        def ask(apps):
+            self.busy = False
+            if isinstance(apps, Exception) or not apps:
+                return self._run_steps(steps, back, after, groups)
+            p = Page(self)
+            p.heading('Wird geschlossen', ', '.join(n for _k, n in apps), top=200)
+
+            def go(ok):
+                if ok:
+                    CLOSE_OK.update(k for k, _n in apps)
+                self._run_steps(steps, back, after, groups)
+            p.buttons(button('Überspringen', 'second', lambda: go(False), 236), button('Weiter', 'main', lambda: go(True), 236))
+            self.put('schliessen', p)
+        self.bg(lambda: open_apps_to_close(steps), ask)
+
+    def _run_steps(self, steps, back='steps', after=None, groups=None):
         if self.busy:
             return
         self.busy, self.cancel = True, False
