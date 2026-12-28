@@ -5,7 +5,7 @@
 PHASES = [('Preparation', PETROL), ('Authentication', GREEN), ('Credentials', OCHER), ('Cloud Integration', PETROL),
           ('Secure Boot', RASP)]
 PREP_GROUPS = [
-    ('Design', ['hintergrund', 'mauszeiger', 'dock', 'dockhide', 'leiste', 'dockfarbe', 'uebersicht', 'dockzahlen',
+    ('Design', ['hintergrund', 'mauszeiger', 'dock', 'dockhide', 'leiste', 'dockfarbe', 'uebersicht', 'pfeiltasten', 'dockzahlen',
                 'perfection', 'quick', 'tiling', 'uhr', 'papirus']),
     ('Energie', ['energie', 'akku', 'akkuprozent']),
     ('System', ['updates', 'tastatur', 'startbildschirm', 'inter', 'zuklappen', 'wecken']),
@@ -326,7 +326,7 @@ WAIT_TEXT = {'tresor': 'Ordner verschlüsseln', 'webapps': 'Brave', 'dockzahlen'
 SECTIONS = {
     'Aussehen': [('Hintergrund und Zeiger', ['hintergrund', 'diashow', 'mauszeiger']),
                  ('Dock', ['dock', 'dockhide', 'dockmulti', 'dockfarbe', 'dockzahlen']),
-                 ('Oberfläche', ['leiste', 'ordnen', 'uebersicht', 'uhr', 'papirus', 'symbole']),
+                 ('Oberfläche', ['leiste', 'ordnen', 'pfeiltasten', 'uebersicht', 'uhr', 'papirus', 'symbole']),
                  ('Erweiterungen', ['perfection', 'quick', 'tiling'])],
     'Apps': [('Allgemein', ['flathub', 'autostart', 'webapps']),
              ('Feder-Apps', ['capture', 'control', 'editor', 'faceid', 'files', 'notes', 'office', 'printer', 'tresor']),
@@ -342,7 +342,7 @@ SECTIONS = {
 STEP_GLYPH = {
     'hintergrund': 'image', 'diashow': 'image', 'mauszeiger': 'pointer', 'dock': 'apps', 'dockhide': 'apps', 'dockmulti': 'monitor',
     'dockfarbe': 'brush', 'dockzahlen': 'apps', 'leiste': 'monitor', 'uebersicht': 'search', 'uhr': 'history', 'papirus': 'star',
-    'symbole': 'feather', 'ordnen': 'apps', 'startbildschirm': 'lock', 'perfection': 'brush', 'quick': 'system', 'tiling': 'monitor',
+    'symbole': 'feather', 'ordnen': 'apps', 'pfeiltasten': 'keyboard', 'startbildschirm': 'lock', 'perfection': 'brush', 'quick': 'system', 'tiling': 'monitor',
     'flathub': 'download', 'autostart': 'power', 'webapps': 'apps', 'updates': 'download', 'energie': 'power', 'akku': 'battery',
     'akkuprozent': 'battery', 'zuklappen': 'devices', 'wecken': 'plug', 'tastatur': 'keyboard', 'secureboot': 'shield',
     'inter': 'feather', 'finger': 'finger', 'gesicht': 'face', 'profilbild': 'image', 'anmeldebild': 'lock',

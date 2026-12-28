@@ -752,6 +752,48 @@ def ordnen_undo():
         return code == 0, ('' if code == 0 else out.strip()[-200:])
     return [Job('user', 'Alte Ordnung der App-Übersicht kommt zurück', work)]
 
+
+# --- Übersicht: Pfeiltasten (eigene kleine Erweiterung, nur in der Fensterübersicht)
+PFEIL_UUID = 'overview-pfeiltasten@lianehpixel.github.io'
+PFEIL_SRC = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'pfeiltasten')
+PFEIL_DIR = os.path.join(HOME, '.local', 'share', 'gnome-shell', 'extensions', PFEIL_UUID)
+
+
+def _enabled_exts():
+    return [x for x in re.findall(r"'([^']+)'", gget('org.gnome.shell', 'enabled-extensions') or '')]
+
+
+def chk_pfeil():
+    if not os.path.isdir(PFEIL_SRC) and not TEST:
+        return 'passt-nicht'
+    ok = os.path.exists(os.path.join(PFEIL_DIR, 'extension.js')) and PFEIL_UUID in _enabled_exts()
+    if ok and read(os.path.join(PFEIL_DIR, 'extension.js')) != read(os.path.join(PFEIL_SRC, 'extension.js')):
+        return 'update'
+    return 'ok' if ok else 'offen'
+
+
+def pfeil_jobs():
+    def work():
+        shutil.rmtree(PFEIL_DIR, ignore_errors=True)
+        shutil.copytree(PFEIL_SRC, PFEIL_DIR)
+        exts = _enabled_exts()
+        if PFEIL_UUID not in exts:
+            # neue Erweiterungen lädt GNOME erst nach dem Ab- und Anmelden; eingeschaltet wird sie hier schon
+            gset('org.gnome.shell', 'enabled-extensions', '[' + ', '.join(f"'{x}'" for x in exts + [PFEIL_UUID]) + ']')
+        run(['gnome-extensions', 'enable', PFEIL_UUID], 10)
+        return True, ''
+    return [Job('user', 'Pfeiltasten für die Übersicht werden eingerichtet', work)]
+
+
+def pfeil_undo():
+    def work():
+        run(['gnome-extensions', 'disable', PFEIL_UUID], 10)
+        exts = [x for x in _enabled_exts() if x != PFEIL_UUID]
+        gset('org.gnome.shell', 'enabled-extensions', '[' + ', '.join(f"'{x}'" for x in exts) + ']')
+        shutil.rmtree(PFEIL_DIR, ignore_errors=True)
+        return True, ''
+    return [Job('user', 'Pfeiltasten in der Übersicht wie vorher', work)]
+
 # --- Dock immer ausblenden: kommt nur, wenn die Maus an den unteren Rand geht
 DOCKHIDE_KEYS = {'intellihide': 'false', 'autohide': 'true', 'dock-fixed': 'false', 'require-pressure-to-show': 'false'}
 DOCKHIDE_STAND = os.path.join(STATE_DIR, 'dock-ausblenden-vorher.json')
@@ -1550,6 +1592,11 @@ def build_steps():
               chk_ordnen, ordnen_jobs)
     st.undo = ordnen_undo
     add(st)
+    st = Step('pfeiltasten', 'Aussehen', 'Pfeiltasten in der Übersicht', 'A',
+              'In der Fensterübersicht wechseln ← und → die Arbeitsfläche. Suche und Apps bleiben unverändert. Wirkt nach dem Ab- und Anmelden.',
+              chk_pfeil, pfeil_jobs)
+    st.undo = pfeil_undo
+    add(st)
     st = Step('uebersicht', 'Aussehen', 'Ruhige App-Übersicht', 'A',
               'Zeichnet den Hintergrund nur in der App-Übersicht stark weich und dunkelt ihn ab, damit Symbole und Schrift gut lesbar sind. Dock, obere Leiste und Desktop bleiben, wie sie sind.',
               chk_uebersicht, uebersicht_jobs)
@@ -1618,4 +1665,4 @@ TEST_STATUS = {
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen',
-    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'startbildschirm': 'offen', 'ordnen': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'startbildschirm': 'offen', 'ordnen': 'offen', 'pfeiltasten': 'offen', 'printer': 'offen', 'tiling': 'offen'}

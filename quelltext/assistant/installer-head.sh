@@ -42,6 +42,7 @@ install -m644 "$WORK/LIZENZ-Mauszeiger.txt" "$DATA/LIZENZ-Mauszeiger.txt"
 install -m644 "$WORK/symbole.tar.gz" "$DATA/symbole.tar.gz"
 install -m755 "$WORK/dock/feder-dockfarbe.py" "$DATA/feder-dockfarbe.py"
 install -m755 "$WORK/uebersicht-ordnen.py" "$DATA/uebersicht-ordnen.py"
+rm -rf "$DATA/pfeiltasten" && cp -r "$WORK/pfeiltasten" "$DATA/pfeiltasten"
 # Feder-Hintergründe (hell und dunkel), auch in den GNOME-Einstellungen wählbar
 BGD="$HOME/.local/share/backgrounds/feder"
 mkdir -p "$BGD" "$HOME/.local/share/gnome-background-properties"

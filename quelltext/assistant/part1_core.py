@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.1.9'
+VERSION = '1.1.10'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -150,7 +150,7 @@ def rootd_stream(argv, on_line):
     return res.get('code')
 
 
-RELOGIN_STEPS = ('symbole', 'webapps', 'ordnen', 'papirus')  # wirken erst nach Ab- und Anmelden
+RELOGIN_STEPS = ('symbole', 'webapps', 'ordnen', 'papirus', 'pfeiltasten')  # wirken erst nach Ab- und Anmelden
 AUTH_UI = {'begin': None, 'end': None, 'line': None}  # das Fenster hängt sich hier ein (Bestätigungs-Karte wie Control 1.7.3)
 AUTH_NOISE = ('lecture', 'great power', 'think before', 'privacy of others', 'password you type', 'administrator')
 
