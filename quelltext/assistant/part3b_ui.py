@@ -25,7 +25,7 @@ AUTH_CSS = '''
 '''
 
 CAT_ICON = {'System': ('system', PETROL), 'Anmeldung': ('finger', GREEN), 'Anwendungen': ('apps', OCHER),
-            'Cloud': ('cloud', PETROL), 'Aussehen': ('brush', GREEN)}
+            'Cloud': ('cloud', PETROL), 'Design': ('brush', GREEN)}
 
 CSS = CSS + AUTH_CSS.encode() + b'''
 .tabs { background-color: rgba(255,255,255,.55); border-radius: 999px; padding: 5px; }
@@ -1192,37 +1192,150 @@ class Window(Adw.ApplicationWindow):
         self.put('assist', p)
 
     def a_webapps(self, s):
-        p = self.assist_page('apps', PETROL, 'Web-Apps', 'Welche Web-Apps willst du?', back='home')
-        grid = Gtk.Grid(column_spacing=64, row_spacing=14, halign=Gtk.Align.CENTER)
-        grid.set_margin_top(28)
-        want = {}
-        for i, (wid, name, _u, _k) in enumerate(WEBAPPS):
-            box = Gtk.Box(spacing=16)
-            l = label(name, 'row-name')
-            l.set_hexpand(True)
-            l.set_size_request(170, -1)
-            on = webapp_on(wid) if not TEST else wid != 'googlemaps'
+        """Web-Apps (Lia 28.12., Entwurf B): ohne Kästen, oben eigene hinzufügen (Name + Adresse), darunter alle mit Schalter."""
+        p = Page(self, back='home')
+        h = label('Web-Apps', 'h1', center=True)
+        h.set_margin_top(84)
+        p.body.append(h)
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER, width_request=560)
+        col.set_margin_top(22)
+        st = {'want': {}, 'neu': [], 'weg': set()}
+        listbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+
+        add = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_start=18, margin_end=18, margin_bottom=10)
+        head = Gtk.Box(spacing=14)
+        head.append(icon('plus', PETROL, 20, 1.8))
+        head.append(label('Web-App hinzufügen', 'row-name'))
+        add.append(head)
+        fields = Gtk.Box(spacing=10)
+        n = Gtk.Entry(placeholder_text='Name', width_chars=12)
+        u = Gtk.Entry(placeholder_text='Adresse', hexpand=True)
+        ab = Gtk.Button()
+        ab.add_css_class('pill')
+        ab.add_css_class('soft')
+        ab.set_child(label('Hinzufügen'))
+        fields.append(n)
+        fields.append(u)
+        fields.append(ab)
+        add.append(fields)
+        col.append(add)
+        col.append(listbox)
+
+        def row(wid, name, sub, on, removable):
+            r = Gtk.Box(spacing=14)
+            r.add_css_class('flatrow')
+            r.append(self.webapp_img(wid, name))
+            r.append(text_rows(name, sub))
+            if removable:
+                rm = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text='Entfernen')
+                rm.add_css_class('flatglyph')
+                rm.set_child(icon('trash', MUTED, 18))
+
+                def drop(*_a, wid=wid, r=r):
+                    st['weg'].add(wid)
+                    st['want'].pop(wid, None)
+                    st['neu'][:] = [x for x in st['neu'] if x[0] != wid]
+                    listbox.remove(r)
+                rm.connect('clicked', drop)
+                r.append(rm)
             sw = Gtk.Switch(active=on, valign=Gtk.Align.CENTER)
-            want[wid] = (on, sw)
-            box.append(l)
-            box.append(sw)
-            grid.attach(box, i % 2, i // 2, 1, 1)
-        p.body.append(grid)
+            r.append(sw)
+            st['want'][wid] = (on, sw)
+            listbox.append(r)
+        own_ids = {w[0] for w in webapps_own()}
+        for wid, name, url, _k in all_webapps():
+            on = webapp_on(wid) if not TEST else wid != 'googlemaps'
+            row(wid, name, urllib.parse.urlparse(url).netloc if wid in own_ids else '', on, wid in own_ids)
+
+        def do_add(*_a):
+            name, url = n.get_text().strip(), u.get_text().strip()
+            if not name or '.' not in url:
+                (n if not name else u).grab_focus()
+                return
+            wid = 'neu-%d' % len(st['neu'])
+            full = url if re.match(r'^https?://', url) else 'https://' + url
+            st['neu'].append((wid, name, full))
+            row(None, name, urllib.parse.urlparse(full).netloc, True, True)
+            # die eben angelegte Zeile unter ihrer vorläufigen Kennung führen
+            st['want'][wid] = st['want'].pop(None)
+            n.set_text('')
+            u.set_text('')
+        ab.connect('clicked', do_add)
+        u.connect('activate', do_add)
+
+        sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        sc.set_child(col)
+        p.body.append(sc)
 
         def apply():
-            changes = [(wid, sw.get_active()) for wid, (on, sw) in want.items() if sw.get_active() != on]
-            if not changes:
+            neu = [(name, url, st['want'][wid][1].get_active()) for wid, name, url in st['neu'] if wid in st['want']]
+            changes = [(wid, sw.get_active()) for wid, (on, sw) in st['want'].items()
+                       if not wid.startswith('neu-') and sw.get_active() != on]
+            weg = [w for w in st['weg'] if not w.startswith('neu-')]
+            if not (neu or changes or weg):
                 return self.go('home')
 
             def work():
+                for wid in weg:
+                    ok, msg = webapp_own_remove(wid)
+                    if not ok:
+                        return False, msg
+                for name, url, on in neu:
+                    wid = webapp_own_add(name, url)
+                    ok, msg = webapp_set(wid, on)
+                    if not ok:
+                        return False, msg
                 for wid, on in changes:
                     ok, msg = webapp_set(wid, on)
                     if not ok:
                         return False, msg
                 return True, ''
-            st = Step('webapps-wahl', s.cat, 'Web-Apps', 'A', '', lambda: 'offen', lambda: [Job('user', 'Web-Apps werden angepasst', work)])
-            self.run_steps([st], back='home')
+            stp = Step('webapps-wahl', s.cat, 'Web-Apps', 'A', '', lambda: 'offen', lambda: [Job('user', 'Web-Apps werden angepasst', work)])
+            self.run_steps([stp], back='home')
         p.buttons(button('Abbrechen', 'second', lambda: self.go('home'), 236), button('Übernehmen', 'main', apply, 236))
+        self.put('assist', p)
+
+    def webapp_img(self, wid, name, size=24):
+        """Echtes Symbol der Web-App: Symbolthema, sonst mitgelieferte Symbole, sonst Weltkugel."""
+        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        if wid and theme.has_icon(webapp_icon_name(wid)):
+            img = Gtk.Image.new_from_icon_name(webapp_icon_name(wid))
+            img.set_pixel_size(size)
+            return img
+        try:
+            pkg = SYMBOLE_PAKET if os.path.exists(SYMBOLE_PAKET) or not TEST else os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), 'symbole.tar.gz')
+            with tarfile.open(pkg) as t:
+                data = t.extractfile(f'symbole/{name}.svg').read()
+            loader = GdkPixbuf.PixbufLoader.new_with_type('svg')
+            loader.set_size(size * 2, size * 2)
+            loader.write(data)
+            loader.close()
+            img = Gtk.Image.new_from_paintable(Gdk.Texture.new_for_pixbuf(loader.get_pixbuf()))
+            img.set_pixel_size(size)
+            return img
+        except (OSError, KeyError, AttributeError, tarfile.TarError, GLib.Error):
+            return icon('p-webdav', TEXT2, size - 4)
+
+    def a_gdm_entwurf(self):
+        """Entwurf: Anmeldebildschirm direkt in Assistant (nur dconf-Schlüssel von GDM, kein Eingriff ins Shell-Thema)."""
+        p = Page(self, back='home')
+        h = label('Anmeldebildschirm', 'h1', center=True)
+        h.set_margin_top(84)
+        p.body.append(h)
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.CENTER, width_request=560)
+        col.set_margin_top(26)
+        for glyph, name, on in (('feather', 'Feder-Logo unten', True), ('power', 'Neustart-Knöpfe ausblenden', False),
+                                ('pointer', 'Mauszeiger wie am Schreibtisch', True), ('history', 'Uhr mit Wochentag', True)):
+            r = Gtk.Box(spacing=14)
+            r.add_css_class('kcard')
+            ib = Gtk.Box(width_request=28, valign=Gtk.Align.CENTER)
+            ib.append(icon(glyph, TEXT2, 20))
+            r.append(ib)
+            r.append(text_rows(name, ''))
+            r.append(Gtk.Switch(active=on, valign=Gtk.Align.CENTER))
+            col.append(r)
+        p.body.append(col)
+        p.buttons(button('Abbrechen', 'second', lambda: self.go('home'), 236), button('Übernehmen', 'main', lambda: self.go('home'), 236))
         self.put('assist', p)
 
     INTERVALS = [('5 Min.', 300), ('15 Min.', 900), ('1 Stunde', 3600), ('1 Tag', 86400)]

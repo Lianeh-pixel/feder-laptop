@@ -34,6 +34,41 @@ step() {
       bash /usr/libexec/feder-assistant-startbildschirm --ohne-initramfs ;;
     startbildschirm-weg)
       bash /usr/libexec/feder-assistant-startbildschirm --entfernen --ohne-initramfs ;;
+    anmeldebildschirm)
+      # Anmeldebildschirm (GDM) nur über dessen dconf-Einstellungen, kein Eingriff ins Shell-Thema.
+      # Argumente: Zeigerthema, Zeigergröße. Das Thema wird nach /usr/share/icons kopiert, wenn es dort fehlt (GDM sieht ~ nicht).
+      th="${2:-}"; sz="${3:-}"
+      case "$th" in *[!A-Za-z0-9._-]*|'') th="" ;; esac
+      case "$sz" in *[!0-9]*|'') sz="" ;; esac
+      u="${SUDO_UID:-${PKEXEC_UID:-}}"
+      home=$(getent passwd "$u" | cut -d: -f6)
+      mkdir -p /etc/dconf/db/gdm.d /var/lib/feder-assistant
+      if [ -n "$th" ] && [ ! -d "/usr/share/icons/$th" ]; then
+        src="$home/.local/share/icons/$th"
+        if [ -d "$src/cursors" ] && [ ! -L "$src" ] && [ -f "$src/index.theme" ]; then
+          cp -r --no-dereference "$src" "/usr/share/icons/$th" && chmod -R a+rX "/usr/share/icons/$th" &&
+            echo "$th" >> /var/lib/feder-assistant/gdm-zeiger
+        else
+          th=""
+        fi
+      fi
+      {
+        echo '# Feder Assistant: Anmeldebildschirm (Zurück löscht diese Datei)'
+        echo '[org/gnome/login-screen]'
+        echo "logo='/usr/share/feder-assistant/feder-gdm-logo.png'"
+        echo '[org/gnome/desktop/interface]'
+        echo 'clock-show-weekday=true'
+        [ -n "$th" ] && echo "cursor-theme='$th'"
+        [ -n "$sz" ] && echo "cursor-size=$sz"
+      } > /etc/dconf/db/gdm.d/99-feder-assistant
+      dconf update ;;
+    anmeldebildschirm-weg)
+      rm -f /etc/dconf/db/gdm.d/99-feder-assistant
+      if [ -f /var/lib/feder-assistant/gdm-zeiger ]; then
+        while read -r t; do case "$t" in *[!A-Za-z0-9._-]*|'') ;; *) rm -rf "/usr/share/icons/$t" ;; esac; done < /var/lib/feder-assistant/gdm-zeiger
+        rm -f /var/lib/feder-assistant/gdm-zeiger
+      fi
+      dconf update ;;
     uinput-freigabe)
       # steam-devices setzt die Freigabe erst beim nächsten Systemstart; bis dahin direkt für den angemeldeten Benutzer
       u="${SUDO_UID:-${PKEXEC_UID:-}}"

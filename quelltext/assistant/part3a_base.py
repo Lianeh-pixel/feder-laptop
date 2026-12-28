@@ -102,6 +102,7 @@ GLYPHS = {
     'battery': '<rect x="3" y="7.5" width="16" height="9" rx="2"/><path d="M21 11v2"/>',
     'trash': '<path d="M5 7h14M10 7V5h4v2M7 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h5.4a1.5 1.5 0 0 0 1.5-1.4L17 7M10.5 11v6M13.5 11v6"/>',
     'finger': '<path d="M7 18c.7-2 1-4 1-6a4 4 0 0 1 8 0c0 2.4-.4 4.7-1.2 6.8M11 19.5c.7-2.3 1-4.7 1-7.5"/><path d="M5.5 9a7 7 0 0 1 13 0"/>',
+    'plus': '<path d="M12 5v14M5 12h14"/>',
     # Cloud-Anbieter als Linien, angelehnt an die Form der Logos
     'p-hidrive': '<rect x="8.3" y="8.3" width="7.4" height="7.4" rx="1.6"/><path d="M12.5 4h5.5a2 2 0 0 1 2 2v5.5M11.5 20H6a2 2 0 0 1-2-2v-5.5"/>',
     'p-gdrive': '<path d="M8.6 4h6.8l6.1 10.5-3.4 5.5H5.9l-3.4-5.5z"/><path d="M8.6 4l6.3 10.5h6.6M15.4 4L9 14.5M2.5 14.5h12.4L18.1 20"/>',

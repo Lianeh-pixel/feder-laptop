@@ -178,7 +178,7 @@ WantedBy=default.target
     def a_encrypt(self):
         clouds = [(r, path, sub) for r, path, unit, sub in cloud_dirs() if os.path.ismount(path)]
         if not clouds:
-            p = self.assist_page('lock', OCHER, 'Ordner verschlüsseln', 'Bind zuerst eine Cloud ein')
+            p = self.assist_page('lock', OCHER, 'Tresor', 'Bind zuerst eine Cloud ein')
             p.buttons(button('Zurück', 'second', lambda: self.go('steps'), 236), button('Cloud einbinden', 'main', self.a_cloud, 236))
             self.put('assist', p)
             return
@@ -255,7 +255,7 @@ WantedBy=default.target
     def encrypt_done(self, ok):
         tr = self.step('tresor')
         tr.check()
-        p = self.assist_page('lock', OCHER if ok else RASP, 'Ordner verschlüsseln · Schritt 2 von 2',
+        p = self.assist_page('lock', OCHER if ok else RASP, 'Tresor · Schritt 2 von 2',
                              'Dein Tresor ist angelegt' if ok else 'Anlegen hat nicht geklappt',
                              'Mit Feder Tresor öffnest und schließt du ihn per Klick.' if ok else
                              (getattr(self, '_enc_err', '') or 'Details stehen im Protokoll.'), ring_steps=(2, 2))
@@ -535,7 +535,7 @@ WantedBy=default.target
         elif what == 'bg':
             self.a_background()
         elif what != 'home':
-            {'cursor': self.a_cursor, 'cursor-neu': self.a_cursor_new, 'cloud': self.a_cloud, 'encrypt': self.a_encrypt,
+            {'gdm': self.a_gdm_entwurf, 'cursor': self.a_cursor, 'cursor-neu': self.a_cursor_new, 'cloud': self.a_cloud, 'encrypt': self.a_encrypt,
              'keyboard': self.a_keyboard, 'bitwarden-3': lambda: self.a_bitwarden(), 'manual': lambda: self.a_manual(self.step('hintergrund'))
              }[what]()
 

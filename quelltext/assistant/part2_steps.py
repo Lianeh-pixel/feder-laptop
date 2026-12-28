@@ -253,7 +253,7 @@ def ext_step(sid, name, uuid, explain):
             ok, msg = ext_install(uuid)
             return ok, msg
         return [Job('user', f'{name} wird installiert', work)]
-    st = Step(sid, 'Aussehen', name, 'A', explain, check, jobs)
+    st = Step(sid, 'Design', name, 'A', explain, check, jobs)
     st.undo = lambda: [Job('user', f'{name} wird ausgeschaltet', lambda: (ext_disable(uuid), ''))]
     return st
 
@@ -266,8 +266,11 @@ def ext_disable(uuid):
     return True
 
 
+GDM_FILE = '/etc/dconf/db/gdm.d/99-feder-assistant'
+
+
 def manual_step(sid, name, explain, check=None, assist='manuell'):
-    return Step(sid, 'Aussehen', name, 'S', explain, check or (lambda: 'ok' if marked(sid) else 'offen'), assist=assist)
+    return Step(sid, 'Design', name, 'S', explain, check or (lambda: 'ok' if marked(sid) else 'offen'), assist=assist)
 
 
 
@@ -360,6 +363,46 @@ WEBAPPS = [  # (Kennung, Name, Adresse, Namen, an denen eine schon vorhandene Br
     ('googlemaps', 'Google Maps', 'https://www.google.com/maps', ('Google Maps',)),
 ]
 WEBAPP_DIR = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'webapps')
+
+
+def webapps_own():
+    """Selbst hinzugefügte Web-Apps (Lia 28.12.), gemerkt in stand.json: [{"id", "name", "url"}]."""
+    return [(w['id'], w['name'], w['url'], (w['name'],)) for w in STATE.get('webapps_eigene', [])
+            if isinstance(w, dict) and w.get('id') and w.get('url')]
+
+
+def all_webapps():
+    return WEBAPPS + webapps_own()
+
+
+def webapp_own_add(name, url):
+    url = url.strip()
+    if not re.match(r'^https?://', url):
+        url = 'https://' + url
+    slug = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-') or 'app'
+    wid = 'e-' + slug
+    known = {w[0] for w in all_webapps()}
+    n = 2
+    while wid in known:
+        wid = f'e-{slug}-{n}'
+        n += 1
+    STATE.setdefault('webapps_eigene', []).append({'id': wid, 'name': name.strip(), 'url': url})
+    save_state(STATE)
+    return wid
+
+
+def webapp_own_remove(wid):
+    ok, msg = webapp_set(wid, False)
+    for d in ('scalable', '256x256'):
+        for ext in ('svg', 'png'):
+            try:
+                os.remove(os.path.join(HOME, '.local', 'share', 'icons', 'hicolor', d, 'apps', f'feder-web-{wid}.{ext}'))
+            except OSError:
+                pass
+    STATE['webapps_eigene'] = [w for w in STATE.get('webapps_eigene', []) if w.get('id') != wid]
+    STATE['webapps_aus'] = [x for x in STATE.get('webapps_aus', []) if x != wid]
+    save_state(STATE)
+    return ok, msg
 APPS_DIR = os.path.join(HOME, '.local', 'share', 'applications')
 
 
@@ -399,17 +442,17 @@ def webapps_wrong_name():
     """Starter mit dem falschen Namen (passt nicht zur Brave-Installation): Dock zeigt dann Brave statt der App."""
     pre = webapp_prefix()
     other = '' if pre else 'com.brave.Browser.'
-    return [w for w in WEBAPPS if os.path.exists(webapp_file(w[0], other)) and not os.path.exists(webapp_file(w[0], pre))]
+    return [w for w in all_webapps() if os.path.exists(webapp_file(w[0], other)) and not os.path.exists(webapp_file(w[0], pre))]
 
 
 def webapps_missing():
     names = webapp_names()
     aus = set(STATE.get('webapps_aus', []))
-    return [w for w in WEBAPPS if w[0] not in aus and not os.path.exists(webapp_file(w[0])) and not names & set(w[3])]
+    return [w for w in all_webapps() if w[0] not in aus and not os.path.exists(webapp_file(w[0])) and not names & set(w[3])]
 
 
 def webapp_on(wid):
-    w = next(x for x in WEBAPPS if x[0] == wid)
+    w = next((x for x in all_webapps() if x[0] == wid), (wid, '', '', ()))
     return os.path.exists(webapp_file(wid)) or bool(webapp_names() & set(w[3]))
 
 
@@ -476,7 +519,7 @@ def webapp_icon_install(wid, name, url):
 def webapps_wrong_icon():
     """Starter, deren Icon= ein fester Pfad oder „web-browser“ ist."""
     bad = []
-    for w in WEBAPPS:
+    for w in all_webapps():
         f = webapp_file(w[0])
         if os.path.exists(f):
             m = re.search(r'^Icon=(.*)$', read(f), re.M)
@@ -574,7 +617,7 @@ def webapp_class(url, prefix=None):
 def webapps_wrong_class():
     """Starter mit passendem Namen, aber falscher Fensterklasse (Assistant bis 1.0.43): Dock zeigt Brave."""
     bad = []
-    for w in WEBAPPS:
+    for w in all_webapps():
         f = webapp_file(w[0])
         if not os.path.exists(f):
             continue
@@ -1850,7 +1893,7 @@ def build_steps():
              lambda: [Job('root', 'Flathub wird eingeschaltet', ['flathub'])]))
     add(Step('tastatur', 'System', 'Tastatur beim Start', 'S',
              'Stellt die Tastatur für das Festplatten-Passwort auf Deutsch, vorher kommt eine Sicherheitsfrage.', chk_keymap, assist='tastatur'))
-    add(Step('wiederherstellung', 'Passwortmanager', 'Wiederherstellungsschlüssel', 'S',
+    add(Step('wiederherstellung', 'Anmeldung', 'Wiederherstellungsschlüssel', 'S',
              'Ein zweiter, langer Schlüssel für die Festplatte, falls du das Passwort vergisst. Du bewahrst ihn in deinem Passwortmanager auf.',
              chk_recovery, assist='wiederherstellung'))
     st = Step('startbildschirm', 'System', 'Startbildschirm', 'A',
@@ -1861,7 +1904,7 @@ def build_steps():
     add(Step('secureboot', 'System', 'Secure Boot', 'S',
              'Schützt den Start vor fremder Software. Einschalten geht nur im BIOS, Assistant prüft vorher und zeigt dir jeden Schritt.',
              chk_secureboot, assist='secureboot'))
-    st = Step('inter', 'Aussehen', 'Schrift Inter', 'A', 'Installiert die Schrift Inter, die alle Feder-Apps nutzen, und stellt sie ein.', chk_inter, job_inter)
+    st = Step('inter', 'Design', 'Schrift Inter', 'A', 'Installiert die Schrift Inter, die alle Feder-Apps nutzen, und stellt sie ein.', chk_inter, job_inter)
     st.undo = inter_undo
     add(st)
     # nur Laptop
@@ -1892,9 +1935,9 @@ def build_steps():
              'Öffnet die Einrichtung in Feder FaceID und installiert die App vorher, falls sie fehlt.', chk_face, assist='gesicht'))
     # Anwendungen
     A = 'Apps'
-    add(Step('passwortmanager', 'Passwortmanager', 'Passwortmanager', 'S',
+    add(Step('passwortmanager', 'Anmeldung', 'Passwortmanager', 'S',
              'Welchen Passwortmanager du nutzt. Assistant installiert ihn und startet ihn beim Anmelden.', chk_pm, assist='passwortmanager'))
-    add(Step('bitwarden', 'Passwortmanager', 'Bitwarden', 'S',
+    add(Step('bitwarden', 'Anmeldung', 'Bitwarden', 'S',
              'Installiert Bitwarden und hilft dir, das Entsperren mit Gesicht und Finger einzuschalten.', chk_bitwarden,
              assist='bitwarden', open_cmd=open_flatpak('com.bitwarden.desktop')))
     add(Step('brave', A, 'Brave', 'L', 'Browser, auch für die Streaming-Apps.', chk_app('com.brave.Browser', ('brave-browser',)),
@@ -1946,61 +1989,61 @@ def build_steps():
     # Cloud
     add(Step('cloud', 'Cloud', 'Cloud einbinden', 'S', 'Verbindet deinen Cloud-Speicher und zeigt ihn als Ordner in Files. Den Anbieter wählst du selbst.',
              chk_cloud, assist='cloud'))
-    add(Step('verschluesseln', 'Cloud', 'Ordner verschlüsseln', 'S',
+    add(Step('verschluesseln', 'Cloud', 'Tresor', 'S',
              'Legt in deiner Cloud einen verschlüsselten Ordner „Tresor“ an. Die zwei Passwörter bewahrst du in Bitwarden auf.',
              chk_encrypt, assist='verschluesseln'))
     # Aussehen
-    st = Step('hintergrund', 'Aussehen', 'Hintergrund', 'A', 'Feder-Hintergrund, hell und dunkel passend zum Stil. Ändern: anderes Motiv, Diashow oder eigenes Bild.',
+    st = Step('hintergrund', 'Design', 'Hintergrund', 'A', 'Feder-Hintergrund, hell und dunkel passend zum Stil. Ändern: anderes Motiv, Diashow oder eigenes Bild.',
               chk_background, background_jobs, assist='hintergrund')
     add(st)
-    st = Step('diashow', 'Aussehen', 'Diashow als Hintergrund', 'S',
+    st = Step('diashow', 'Design', 'Diashow als Hintergrund', 'S',
               'Du wählst einen Ordner mit Bildern und wie oft der Hintergrund wechselt. Die Bilder werden kopiert, so klappt es auch, wenn die Cloud noch nicht verbunden ist.',
               chk_diashow, assist='diashow')
     st.undo = diashow_undo
     add(st)
-    add(Step('mauszeiger', 'Aussehen', 'Mauszeiger', 'A', 'Feder-Mauszeiger „Tropfen“. Ändern: anderer Zeiger oder einen neuen suchen.',
+    add(Step('mauszeiger', 'Design', 'Mauszeiger', 'A', 'Feder-Mauszeiger „Tropfen“. Ändern: anderer Zeiger oder einen neuen suchen.',
              chk_cursor, cursor_job, assist='mauszeiger'))
-    st = Step('papirus', 'Aussehen', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus)
+    st = Step('papirus', 'Design', 'Symbole Papirus', 'A', 'Tauscht die App-Symbole gegen das Papirus-Set.', chk_papirus, job_papirus)
     st.undo = papirus_undo
     add(st)
     add(ext_step('dock', 'Dash to Dock', 'dash-to-dock@micxgx.gmail.com', 'Zeigt die Apps dauerhaft in einem Dock.'))
-    st = Step('dockhide', 'Aussehen', 'Dock immer ausblenden', 'A',
+    st = Step('dockhide', 'Design', 'Dock immer ausblenden', 'A',
               'Das Dock ist versteckt und kommt sofort, wenn du mit der Maus den unteren Rand berührst.',
               chk_dockhide, dockhide_jobs)
     st.undo = dockhide_undo
     add(st)
-    st = Step('leiste', 'Aussehen', 'Obere Leiste ausblenden', 'A',
+    st = Step('leiste', 'Design', 'Obere Leiste ausblenden', 'A',
               'Die Leiste oben ist versteckt wie das Dock und kommt, wenn du die Maus oben an den Rand schiebst.',
               chk_leiste, leiste_jobs)
     st.undo = leiste_undo
     add(st)
-    st = Step('dockmulti', 'Aussehen', 'Dock auf allen Bildschirmen', 'A',
+    st = Step('dockmulti', 'Design', 'Dock auf allen Bildschirmen', 'A',
               'Zeigt das Dock auf jedem Monitor, nicht nur auf dem Hauptbildschirm.', chk_dockmulti, dockmulti_jobs, optional=True)
     st.undo = lambda: dockmulti_jobs(False)
     add(st)
-    st = Step('dockfarbe', 'Aussehen', 'Dock passend zum Bild', 'A',
+    st = Step('dockfarbe', 'Design', 'Dock passend zum Bild', 'A',
               'Bei hellem Hintergrundbild wird das Dock weiß durchscheinend, bei dunklem bleibt es, wie es ist. Wechselt auch mit der Diashow.',
               chk_dockfarbe, dockfarbe_jobs)
     st.undo = dockfarbe_undo
     add(st)
-    st = Step('ordnen', 'Aussehen', 'App-Übersicht ordnen', 'A',
+    st = Step('ordnen', 'Design', 'App-Übersicht ordnen', 'A',
               'Seite 1: was du im Alltag brauchst. Seite 2: Gelegentliches und Ordner nur für GNOME-Apps. Lange Namen werden gekürzt. Die alte Ordnung wird gesichert.',
               chk_ordnen, ordnen_jobs)
     st.undo = ordnen_undo
     add(st)
-    st = Step('pfeiltasten', 'Aussehen', 'Pfeiltasten in der Übersicht', 'A',
+    st = Step('pfeiltasten', 'Design', 'Pfeiltasten in der Übersicht', 'A',
               'In der Fensterübersicht wechseln ← und → die Arbeitsfläche. Suche und Apps bleiben unverändert. Wirkt nach dem Ab- und Anmelden.',
               chk_pfeil, pfeil_jobs)
     st.undo = pfeil_undo
     add(st)
-    st = Step('uebersicht', 'Aussehen', 'Ruhige App-Übersicht', 'A',
+    st = Step('uebersicht', 'Design', 'Ruhige App-Übersicht', 'A',
               'Zeichnet den Hintergrund nur in der App-Übersicht stark weich und dunkelt ihn ab, damit Symbole und Schrift gut lesbar sind. Dock, obere Leiste und Desktop bleiben, wie sie sind.',
               chk_uebersicht, uebersicht_jobs)
     st.undo = uebersicht_undo
     add(st)
-    add(Step('dockgroesse', 'Aussehen', 'Dock-Größe', 'A', 'Größe der Symbole im Dock.',
+    add(Step('dockgroesse', 'Design', 'Dock-Größe', 'A', 'Größe der Symbole im Dock.',
              lambda: 'ok' if ext_installed(DOCK_UUID) else 'wartet'))
-    st = Step('dockzahlen', 'Aussehen', 'Keine Zahlen am Dock', 'A',
+    st = Step('dockzahlen', 'Design', 'Keine Zahlen am Dock', 'A',
               'Blendet die Zahlen-Blasen an den App-Symbolen im Dock aus. Benachrichtigungen kommen weiter.',
               chk_dock_badges, job_dock_badges)
     st.undo = dock_badges_undo
@@ -2011,34 +2054,38 @@ def build_steps():
                  'Mehr Ordnung im Schnellmenü oben rechts, nur wenn es passt.'))
     add(ext_step('tiling', 'Tiling Shell', 'tilingshell@ferrarodomenico.com',
                  'Fenster rasten in festen Bereichen ein, zum Beispiel drei Spalten, nur wenn es passt.'))
-    st = Step('uhr', 'Aussehen', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock)
+    st = Step('uhr', 'Design', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock)
     st.undo = clock_undo
     add(st)
     st = manual_step('profilbild', 'Profilbild', 'Du wählst ein Bild für dein Benutzerkonto.', chk_avatar)
     st.cat = 'Anmeldung'
     add(st)
-    st = Step('symbole', 'Aussehen', 'Feder-Symbole', 'A',
+    st = Step('symbole', 'Design', 'Feder-Symbole', 'A',
               'Gibt typischen Apps wie Wetter, Kamera, Brave, Steam, Claude und den Web-Apps neue Symbole, dazu Papierkorb und Downloads. Mit „Zurück“ kommen die alten wieder.',
               chk_symbole, lambda: symbole_jobs())
     st.undo = lambda: symbole_jobs(True)
     add(st)
-    st = manual_step('anmeldebild', 'Anmeldebildschirm',
-                     'Eigenes Bild am Anmeldebildschirm mit „Login Manager Settings“, vorsichtig, weil dort auch FaceID läuft.')
-    st.cat = 'Anmeldung'
+    # Lia 28.12.: ein Schalter statt der App GDM Settings (nur GDMs dconf-Einstellungen, Zurück = Originalzustand)
+    st = Step('anmeldebild', 'Anmeldung', 'Anmeldebildschirm', 'A', 'Feder-Logo, Mauszeiger wie am Schreibtisch, Uhr mit Wochentag.',
+              lambda: 'ok' if os.path.exists(GDM_FILE) else 'offen',
+              lambda: [Job('root', 'Anmeldebildschirm wird eingerichtet',
+                           ['anmeldebildschirm', gget('org.gnome.desktop.interface', 'cursor-theme') or 'Adwaita',
+                            str(cursor_size_now() or 24)])])
+    st.undo = lambda: [Job('root', 'Anmeldebildschirm wird zurückgestellt', ['anmeldebildschirm-weg'])]
     add(st)
     return S
 
 
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
 # Erledigte Schritte, die man später noch anpassen möchte: zeigen „Ändern“ statt nur einen Haken
-CHANGEABLE = {'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild', 'anmeldebild',
+CHANGEABLE = {'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild',
               'energie', 'webapps', 'dockgroesse'}
 # Was sich nicht sicher einstellen lässt (Start, Verschlüsselung), erscheint in den Einstellungen nur, wenn etwas zu tun ist
 HIDE_WHEN_OK = {'flathub', 'tastatur', 'secureboot', 'wiederherstellung', 'zuklappen'}
 HIDE_IN_SETTINGS = {'bitwarden'}  # steckt in der Zeile Passwortmanager (Öffnen, Entsperren)
-WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Apps', 'dockzahlen': 'Aussehen', 'dockfarbe': 'Aussehen', 'dockhide': 'Aussehen', 'dockmulti': 'Aussehen'}
+WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Apps', 'dockzahlen': 'Design', 'dockfarbe': 'Design', 'dockhide': 'Design', 'dockmulti': 'Design'}
 
-CATS = ['Anmeldung', 'Passwortmanager', 'Aussehen', 'Apps', 'Cloud', 'System']
+CATS = ['Anmeldung', 'Design', 'Apps', 'Cloud', 'System']
 
 # Anleitungen für die Schritte, die du selbst machst (Einstellungen öffnen, dann „Erledigt“)
 def open_printer():
@@ -2054,8 +2101,6 @@ MANUAL = {
     'profilbild': ('Wähl in den Einstellungen ein Bild für dein Konto', 'Einstellungen öffnen',
                    lambda: settings_panel('users', 'system users')),
     'drucker': ('Verbinde deinen Drucker und druck eine Testseite', 'Printer öffnen', lambda: open_printer()),
-    'anmeldebild': ('Wähl in „Login Manager Settings“ ein Bild für die Anmeldung', 'Öffnen',
-                    'io.github.realmazharhussain.GdmSettings'),
 }
 
 # Mauszeiger, die Assistant anbietet: angezeigter Name, Themenordner, Installer in dist/

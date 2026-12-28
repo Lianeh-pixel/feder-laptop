@@ -50,6 +50,12 @@ button.linkchip { background-color: rgba(255,255,255,.62); color: #17777C; borde
 button.linkchip:hover { background-color: rgba(255,255,255,.9); }
 .hero { background-color: rgba(255,255,255,.78); border-radius: 16px; padding: 18px 22px; }
 .heroicon { background-color: rgba(23,119,124,.08); border-radius: 999px; }
+.flatrow { padding: 6px 18px; min-height: 44px; }
+.profname { font-size: 18px; font-weight: 650; color: #1F2B2D; }
+.bgtile { background-color: rgba(255,255,255,.72); border-radius: 8px; }
+.bgtiletext { font-size: 13px; font-weight: 600; color: #3B4C4F; }
+.bgmore { background-color: rgba(31,43,45,.45); border-radius: 8px; }
+.bgmoretext { color: #FFFFFF; font-size: 16px; font-weight: 700; }
 .hintcard { background-color: #FFFFFF; color: #1F2B2D; border-radius: 12px; padding: 8px 14px; font-size: 14px; font-weight: 500;
   box-shadow: 0 6px 22px rgba(31,43,45,.16), 0 1px 3px rgba(31,43,45,.10); }
 .tint-hidrive { background-color: rgba(176,125,26,.13); border-radius: 999px; }
@@ -182,7 +188,7 @@ Window.go = _flow_go
 Window.show_steps = _flow_show_steps
 Window.put = _flow_put
 Window.flow = None
-Window.tab = 'Aussehen'
+Window.tab = 'Design'
 
 
 def _stepper(self, cur):
@@ -241,7 +247,7 @@ def home_welcome(self):
 
 def home_settings(self):
     APP_WIN[0] = self
-    cat = self.tab if self.tab in CATS else 'Aussehen'
+    cat = self.tab if self.tab in CATS else 'Design'
     self.tab = cat
     page = Page(self)
     split = Gtk.Box()
@@ -331,6 +337,154 @@ def _bg_thumb(self, w, h):
     return area
 
 
+def _pic(path, w, h, sel=False, grow=False):
+    area = Gtk.DrawingArea(content_width=w, content_height=h, hexpand=grow)
+    try:
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, max(w, 700) * 2 if grow else w * 2, -1, True)
+    except GLib.Error:
+        return area
+
+    def draw(_a, cr, ww, hh):
+        r = 12 if ww > 200 else 8
+
+        def rr(x, y, w2, h2, r2):
+            cr.new_sub_path()
+            cr.arc(x + w2 - r2, y + r2, r2, -1.5708, 0)
+            cr.arc(x + w2 - r2, y + h2 - r2, r2, 0, 1.5708)
+            cr.arc(x + r2, y + h2 - r2, r2, 1.5708, 3.1416)
+            cr.arc(x + r2, y + r2, r2, 3.1416, 4.7124)
+            cr.close_path()
+        cr.save()
+        rr(0, 0, ww, hh, r)
+        cr.clip()
+        sc = max(ww / pb.get_width(), hh / pb.get_height())  # füllen, mittig zuschneiden
+        cr.translate((ww - pb.get_width() * sc) / 2, (hh - pb.get_height() * sc) / 2)
+        cr.scale(sc, sc)
+        Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+        cr.paint()
+        cr.restore()
+        if sel:
+            rr(1.5, 1.5, ww - 3, hh - 3, r - 1)
+            cr.set_source_rgb(0x1B / 255, 0x8C / 255, 0x91 / 255)
+            cr.set_line_width(3)
+            cr.stroke()
+    area.set_draw_func(draw)
+    return area
+
+
+def _bg_gallery(self):
+    """Entwurf: großes Bild links, daneben kleine Bilder (Diashow: alle Bilder, sonst die anderen Motive)."""
+    BW, BH, SW, SH = 330, 186, 100, 56
+    mode = os.environ.get('FA_BG', '')
+    if not mode:
+        mode = 'dia' if chk_diashow() == 'ok' and diashow_local() else 'ohne'
+    box = Gtk.Box(spacing=14, hexpand=True)
+    grid = Gtk.Grid(column_spacing=10, row_spacing=9, valign=Gtk.Align.START)
+
+    def tile(child, onclick):
+        b = Gtk.Button(hexpand=child.get_hexpand())
+        b.add_css_class('kcardbtn')
+        b.set_child(child)
+        b.connect('clicked', lambda *_: onclick())
+        return b
+
+    def texttile(glyph, text, w):
+        t = Gtk.Box(spacing=8, width_request=w, height_request=SH, halign=Gtk.Align.CENTER)
+        t.add_css_class('bgtile')
+        inner = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True)
+        inner.append(icon(glyph, TEXT2, 18))
+        inner.append(label(text, 'bgtiletext'))
+        t.append(inner)
+        return t
+    open_bg = lambda: self.start_assist(self.step('hintergrund'))
+    open_dia = lambda: self.start_assist(self.step('diashow'))
+    if mode.startswith('dia'):
+        pics = (sorted(glob.glob(os.path.join(os.environ['FA_BG_DIR'], '*.jpg'))) if os.environ.get('FA_BG_DIR')
+                else diashow_local())
+        box.append(tile(_pic(pics[0], BW, BH, grow=True), open_dia))
+        cells = pics if len(pics) <= 6 else pics[:5]
+        for i, p in enumerate(cells):
+            grid.attach(tile(_pic(p, SW, SH, sel=(i == 0)), open_dia), i % 2, i // 2, 1, 1)
+        if len(pics) > 6:
+            more = Gtk.Overlay()
+            more.set_child(_pic(pics[5], SW, SH))
+            veil = Gtk.Box(halign=Gtk.Align.FILL, valign=Gtk.Align.FILL)
+            veil.add_css_class('bgmore')
+            n = label(f'+{len(pics) - 5}', 'bgmoretext', center=True)
+            n.set_hexpand(True)
+            veil.append(n)
+            more.add_overlay(veil)
+            grid.attach(tile(more, open_dia), 1, 2, 1, 1)
+    else:
+        dark = style_dark()
+        uri = gget(BG, 'picture-uri-dark' if dark else 'picture-uri') or gget(BG, 'picture-uri') or ''
+        cur = urllib.parse.unquote(uri[7:]) if uri.startswith('file://') else ''
+        if not os.path.isfile(cur) or cur.endswith('.xml'):
+            cur = bg_paths(BACKGROUNDS[0][1])[0]
+        box.append(tile(_pic(cur, BW, BH, grow=True), open_bg))
+        stem_of = lambda p: os.path.basename(p).rsplit('-', 1)[0]
+        others = [bg_paths(stem)[1 if dark else 0] for _n, stem in BACKGROUNDS if stem != stem_of(cur)]
+        for i, p in enumerate(others[:3]):
+            grid.attach(tile(_pic(p, SW, SH), open_bg), i % 2, i // 2, 1, 1)
+        grid.attach(tile(texttile('image', 'Eigenes', SW), open_bg), 1, 1, 1, 1)
+        grid.attach(tile(texttile('history', 'Diashow', SW * 2 + 10), open_dia), 0, 2, 2, 1)
+    box.append(grid)
+    return box
+
+
+def _avatar(path, size, letter):
+    area = Gtk.DrawingArea(content_width=size, content_height=size, valign=Gtk.Align.CENTER)
+    pb = None
+    if path and os.path.isfile(path):
+        try:
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size * 2, size * 2, False)
+        except GLib.Error:
+            pb = None
+
+    def draw(_a, cr, w, h):
+        cr.arc(w / 2, h / 2, w / 2, 0, 6.2832)
+        if pb is not None:
+            cr.save()
+            cr.clip()
+            cr.scale(w / pb.get_width(), h / pb.get_height())
+            Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+            cr.paint()
+            cr.restore()
+        else:
+            cr.set_source_rgba(0x1B / 255, 0x8C / 255, 0x91 / 255, .14)
+            cr.fill()
+            cr.set_source_rgb(0x17 / 255, 0x77 / 255, 0x7C / 255)
+            cr.select_font_face('Inter', 0, 1)
+            cr.set_font_size(w * .42)
+            ext = cr.text_extents(letter)
+            cr.move_to(w / 2 - ext.width / 2 - ext.x_bearing, h / 2 - ext.height / 2 - ext.y_bearing)
+            cr.show_text(letter)
+    area.set_draw_func(draw)
+    return area
+
+
+def _profile_head(self):
+    """Entwurf: Profilbild rund, daneben Name und „Ändern“."""
+    name = os.environ.get('FA_NAME') or GLib.get_real_name() or USER
+    if name in ('', 'Unknown'):
+        name = USER
+    path = os.environ.get('FA_AVATAR') or f'/var/lib/AccountsService/icons/{USER}'
+    box = Gtk.Box(spacing=18, margin_top=14, margin_bottom=6, hexpand=True)
+    box.append(_avatar(path, 72, name[:1].upper()))
+    nl = label(name, 'profname')
+    nl.set_hexpand(True)
+    box.append(nl)
+    ch = Gtk.Button(halign=Gtk.Align.END, valign=Gtk.Align.CENTER, margin_end=18)
+    ch.add_css_class('linkchip')
+    cb = Gtk.Box(spacing=6)
+    cb.append(label('Ändern'))
+    cb.append(icon('out', PETROL, 14, 1.8))
+    ch.set_child(cb)
+    ch.connect('clicked', lambda *_: settings_panel(('users', 'system users')))
+    box.append(ch)
+    return box
+
+
 def link_rows(self, cat):
     """Verknüpfungen als normale Zeilen (Entwurf)."""
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -371,7 +525,7 @@ def home_settings_entwurf(self, kopf, cat, page, split, right):
         h = label(cat, 'h1')
         h.set_margin_top(76)
         right.append(h)
-        if cat == 'Aussehen':
+        if cat == 'Design':
             b = Gtk.Button(halign=Gtk.Align.START)
             b.add_css_class('kcardbtn')
             b.set_child(self._bg_thumb(560, 150))
@@ -380,13 +534,18 @@ def home_settings_entwurf(self, kopf, cat, page, split, right):
             content.append(b)
     else:  # C: großes Symbol (bei Aussehen das Bild) links, Titel und aktueller Wert daneben, ohne Kasten
         hb = Gtk.Box(spacing=22, margin_top=60, halign=Gtk.Align.START)
-        if cat == 'Aussehen':  # Lia 28.12.: Symbol wie die anderen, Bild darunter wie Entwurf B
-            b = Gtk.Button(halign=Gtk.Align.START)
-            b.add_css_class('kcardbtn')
-            b.set_child(self._bg_thumb(560, 150))
-            b.set_margin_top(12)
-            b.connect('clicked', lambda *_: self.start_assist(self.step('hintergrund')))
-            content.append(b)
+        if cat == 'Design':  # Lia 28.12.: Symbol wie die anderen, Bild darunter wie Entwurf B
+            if True:  # Lia 28.12.: großes Bild + kleine Bilder daneben
+                gal = self._bg_gallery()
+                gal.set_margin_top(12)
+                content.append(gal)
+            else:
+                b = Gtk.Button(halign=Gtk.Align.START)
+                b.add_css_class('kcardbtn')
+                b.set_child(self._bg_thumb(560, 150))
+                b.set_margin_top(12)
+                b.connect('clicked', lambda *_: self.start_assist(self.step('hintergrund')))
+                content.append(b)
         if True:
             circ = Gtk.Box(halign=Gtk.Align.START, valign=Gtk.Align.CENTER, width_request=80, height_request=80, hexpand=False)
             circ.add_css_class('heroicon')
@@ -400,6 +559,8 @@ def home_settings_entwurf(self, kopf, cat, page, split, right):
             t.append(label(value, 'row-detail'))
         hb.append(t)
         right.append(hb)
+    if cat == 'Anmeldung':  # Lia 28.12.: Profilbild, Name, „Ändern“ rechts
+        content.append(self._profile_head())
     rows = self.konfig_rows(cat)
     rows.set_margin_top(10)
     content.append(rows)
@@ -448,16 +609,16 @@ def konfig_detail(self, s):
     if s.id == 'updates' and STATE.get('updates_um'):
         return 'Zuletzt ' + time.strftime('%d.%m. %H:%M', time.localtime(STATE['updates_um']))
     if s.id == 'webapps' and s.status == 'ok':
-        return ', '.join(n for wid, n, _u, _k in WEBAPPS if webapp_on(wid)) or 'Keine'
+        return ', '.join(n for wid, n, _u, _k in all_webapps() if webapp_on(wid)) or 'Keine'
     if s.status == 'passt-nicht':
         return 'Passt nicht zu deiner GNOME-Version'
     return ''
 
 
-WAIT_TEXT = {'tresor': 'Ordner verschlüsseln', 'webapps': 'Brave', 'dockzahlen': 'Dash to Dock', 'dockfarbe': 'Dash to Dock',
+WAIT_TEXT = {'tresor': 'Tresor unter Cloud', 'webapps': 'Brave', 'dockzahlen': 'Dash to Dock', 'dockfarbe': 'Dash to Dock',
              'dockhide': 'Dash to Dock', 'dockmulti': 'Dash to Dock'}
 SECTIONS = {
-    'Aussehen': [('Hintergrund und Zeiger', ['hintergrund', 'diashow', 'mauszeiger']),
+    'Design': [('Hintergrund und Zeiger', ['hintergrund', 'diashow', 'mauszeiger']),
                  ('Dock', ['dock', 'dockgroesse', 'dockhide', 'dockmulti', 'dockfarbe', 'dockzahlen']),
                  ('Oberfläche', ['leiste', 'ordnen', 'pfeiltasten', 'uebersicht', 'uhr', 'papirus', 'symbole', 'inter']),
                  ('Erweiterungen', ['perfection', 'quick', 'tiling'])],
@@ -466,8 +627,8 @@ SECTIONS = {
              ('Weitere Apps', ['brave', 'claude', 'discord', 'proton', 'steam', 'chiaki'])],
     'System': [('Updates', ['updates']), ('Energie', ['energie', 'akku', 'akkuprozent', 'zuklappen', 'wecken']),
                ('Start und Sicherheit', ['tastatur', 'startbildschirm', 'secureboot'])],
-    'Anmeldung': [('Entsperren', ['finger', 'gesicht']), ('Aussehen', ['profilbild', 'anmeldebild'])],
-    'Passwortmanager': [('', ['passwortmanager', 'bitwarden', 'wiederherstellung'])],
+    'Anmeldung': [('Entsperren', ['finger', 'gesicht']), ('Passwörter', ['passwortmanager', 'bitwarden', 'wiederherstellung']),
+                  ('Design', ['anmeldebild'])],  # Lia 28.12.: Passwortmanager unter Anmeldung
     'Cloud': [('', ['cloud', 'verschluesseln'])],
 }
 
@@ -494,7 +655,7 @@ def konfig_hero(self, cat):
     hero.add_css_class('hero')
     items = [x for x in self.visible(cat) if x.status != 'opt' and x.id not in HIDE_IN_SETTINGS]
     done = sum(1 for x in items if x.status == 'ok')
-    if cat == 'Aussehen':
+    if cat == 'Design':
         uri = gget(BG, 'picture-uri') or ''
         path = urllib.parse.unquote(uri[7:]) if uri.startswith('file://') else ''
         if chk_diashow() == 'ok' or not os.path.isfile(path):
@@ -552,7 +713,7 @@ def konfig_hero(self, cat):
             lr.append(b)
         t.append(lr)
     hero.append(t)
-    if cat == 'Aussehen':
+    if cat == 'Design':
         # Karte öffnet die Hintergrund-Auswahl
         hero.append(icon('chev', MUTED, 18, 1.8))
         b = Gtk.Button()
@@ -599,9 +760,9 @@ APP_TIPS = {
     'zuklappen': 'Am Monitor zuklappen ohne Schlafen', 'wecken': 'Am Dock anstecken weckt den Laptop',
     'tastatur': 'Tastatur für das Festplatten-Passwort', 'startbildschirm': 'Bild beim Festplatten-Passwort',
     'secureboot': 'Schutz beim Starten', 'finger': 'Mit dem Finger entsperren', 'gesicht': 'Mit dem Gesicht entsperren',
-    'profilbild': 'Bild deines Kontos', 'anmeldebild': 'Bild am Anmeldebildschirm',
+    'profilbild': 'Bild deines Kontos', 'anmeldebild': 'Feder-Logo, Mauszeiger und Uhr am Anmeldebildschirm',
     'passwortmanager': 'App für deine Passwörter', 'wiederherstellung': 'Zweiter Schlüssel für die Festplatte',
-    'cloud': 'Cloud als Ordner in Files', 'verschluesseln': 'Verschlüsselter Ordner in der Cloud',
+    'cloud': 'Cloud als Ordner in Files', 'verschluesseln': 'Verschlüsselter Ordner in der Cloud einrichten',
 }
 
 
@@ -743,7 +904,7 @@ def konfig_row(self, s):
     return w
 
 
-for _f in (prep_open, prep_done, home_welcome, home_settings, _bg_thumb, link_rows, home_settings_entwurf, konfig_detail, konfig_row, konfig_rows, konfig_hero):
+for _f in (prep_open, prep_done, home_welcome, home_settings, _bg_thumb, _bg_gallery, _profile_head, link_rows, home_settings_entwurf, konfig_detail, konfig_row, konfig_rows, konfig_hero):
     setattr(Window, _f.__name__, _f)
 Window.build_home = _build_home
 
@@ -1018,7 +1179,7 @@ def flow_install_pm(self):
         self.step('passwortmanager').check()
         self.go('steps')
         return
-    tmp = Step('pm', 'Passwortmanager', name, 'L', '', lambda: 'ok' if flatpak_ok(fp) else 'offen',
+    tmp = Step('pm', 'Anmeldung', name, 'L', '', lambda: 'ok' if flatpak_ok(fp) else 'offen',
                lambda: flatpak_job(fp, name))
 
     def after(ok):
