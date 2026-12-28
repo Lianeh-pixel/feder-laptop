@@ -410,9 +410,8 @@ def konfig_hero(self, cat):
         sub = ''
     t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER, hexpand=True)
     t.append(label(main, 'heroname'))
-    rest = len(items) - done
-    if rest or sub:
-        t.append(label(' · '.join(x for x in (f'{rest} offen' if rest else '', sub) if x), 'row-detail'))
+    if sub:
+        t.append(label(sub, 'row-detail'))  # kein „n offen“ (Lia 28.12.)
     links = CAT_LINKS.get(cat, [])
     if links:
         lr = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=8, row_spacing=8, max_children_per_line=3, margin_top=12, halign=Gtk.Align.START, homogeneous=False)
