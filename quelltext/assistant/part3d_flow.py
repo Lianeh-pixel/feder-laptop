@@ -458,6 +458,25 @@ APP_TIPS = {
     'brave': 'Browser', 'claude': 'Claude am Laptop', 'discord': 'Chat und Sprache', 'proton': 'E-Mail',
     'steam': 'Spiele', 'chiaki': 'PS5 am Laptop spielen', 'webapps': 'Streaming und Maps als Apps',
     'autostart': 'Apps beim Anmelden starten', 'flathub': 'Quelle für Apps',
+    # alle anderen Einstellungen (Lia 28.12.: Erklärung beim Drüberfahren überall, nur kurz)
+    'hintergrund': 'Bild auf dem Schreibtisch', 'diashow': 'Hintergrundbild wechselt von selbst',
+    'mauszeiger': 'Form und Größe des Mauszeigers', 'dock': 'Apps-Leiste am unteren Rand',
+    'dockgroesse': 'Größe der Symbole im Dock', 'dockhide': 'Dock erscheint erst am unteren Rand',
+    'dockmulti': 'Dock auf jedem Bildschirm', 'dockfarbe': 'Dock passt sich dem Bild an',
+    'dockzahlen': 'Keine Zahlen auf den Dock-Symbolen', 'leiste': 'Leiste oben erscheint erst am oberen Rand',
+    'ordnen': 'Apps sinnvoll auf Seiten verteilen', 'pfeiltasten': 'In der Übersicht mit ← und → wechseln',
+    'uebersicht': 'Weicher, dunkler Hintergrund in der App-Übersicht', 'uhr': 'Uhr oben mit Wochentag und Sekunden',
+    'papirus': 'Einheitliche App-Symbole', 'symbole': 'Neue Symbole für viele Apps',
+    'inter': 'Schrift der Oberfläche', 'perfection': 'Unnötige Teile der Oberfläche ausblenden',
+    'quick': 'Schnellmenü oben rechts aufräumen', 'tiling': 'Fenster nebeneinander anordnen',
+    'updates': 'Fedora und Apps aktualisieren', 'energie': 'Wann der Laptop schlafen geht',
+    'akku': 'Akku nicht ganz voll laden, hält länger', 'akkuprozent': 'Akkustand in Prozent oben',
+    'zuklappen': 'Am Monitor zuklappen ohne Schlafen', 'wecken': 'Am Dock anstecken weckt den Laptop',
+    'tastatur': 'Tastatur für das Festplatten-Passwort', 'startbildschirm': 'Bild beim Festplatten-Passwort',
+    'secureboot': 'Schutz beim Starten', 'finger': 'Mit dem Finger entsperren', 'gesicht': 'Mit dem Gesicht entsperren',
+    'profilbild': 'Bild deines Kontos', 'anmeldebild': 'Bild am Anmeldebildschirm',
+    'passwortmanager': 'App für deine Passwörter', 'wiederherstellung': 'Zweiter Schlüssel für die Festplatte',
+    'cloud': 'Cloud als Ordner in Files', 'verschluesseln': 'Verschlüsselter Ordner in der Cloud',
 }
 
 
@@ -587,12 +606,20 @@ def konfig_row(self, s):
     inner.append(t)
     inner.append(right)
     inner.add_css_class('kcard')
-    if s.cat == 'Apps' and s.id in APP_TIPS:
-        inner.set_tooltip_text(APP_TIPS[s.id])
+    tip = APP_TIPS.get(s.id)
+    if tip:
+        # auf Zeile und jedem Bedienelement, damit der Hinweis überall erscheint (auch über „Öffnen“)
+        inner.set_tooltip_text(tip)
+        c = right.get_first_child()
+        while c is not None:
+            c.set_tooltip_text(tip)
+            c = c.get_next_sibling()
     if act:
         b = Gtk.Button()
         b.add_css_class('kcardbtn')
         b.set_child(inner)
+        if tip:
+            b.set_tooltip_text(tip)
         b.connect('clicked', lambda *_: act())
         return b
     return inner
