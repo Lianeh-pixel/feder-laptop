@@ -32,6 +32,15 @@ NEED=()
 for p in python3-gobject gtk4 libadwaita polkit rsms-inter-fonts librsvg2; do rpm -q "$p" >/dev/null 2>&1 || NEED+=("$p"); done
 if [ ${#NEED[@]} -gt 0 ]; then sudo dnf install -y "${NEED[@]}"; fi
 
+# Offenes Assistant vorher normal schließen, nach dem Update wieder öffnen (nicht hart beenden)
+WAR_OFFEN=0
+for pid in $(pgrep -u "$(id -u)" -f "(^|/)feder-assistant( |\$)" 2>/dev/null); do
+  cl=$(tr '\0' ' ' < /proc/$pid/cmdline 2>/dev/null) || continue
+  case "$cl" in *--sudo*|*--askpass*|*rootd*) continue ;; esac
+  WAR_OFFEN=1; kill -TERM "$pid" 2>/dev/null || true
+  for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.3; done
+done
+
 say "Assistant installieren"
 install -Dm755 "$WORK/feder-assistant" "$BIN"
 mkdir -p "$APPS" "$ICONS" "$DATA/zeiger"
@@ -90,6 +99,7 @@ if not any(a.get('name') == 'Assistant' for a in d['apps']):
 PY
 
 say "Fertig!"
+[ "$WAR_OFFEN" = 1 ] && (setsid -f "$BIN" </dev/null >/dev/null 2>&1 || true)
 echo "Assistant findest du jetzt in der App-Übersicht."
 echo "Entfernen:  bash ~/Feder-Assistant/assistant-installieren.sh --entfernen"
 exit 0

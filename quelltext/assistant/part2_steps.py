@@ -35,12 +35,108 @@ class Step:
         return s
 
     def jobs(self):
-        return self._jobs() if self._jobs else []
+        js = self._jobs() if self._jobs else []
+        if getattr(self, 'update', False) and self.id in APP_PROCS and js:
+            # Lia 28.12.: App vor dem Update schließen, danach wieder öffnen (nur wenn sie offen war)
+            return close_reopen_jobs(self.name.replace('Feder ', ''), APP_PROCS[self.id], js)
+        return js
 
     @property
     def runnable(self):
         """Läuft mit „Ausführen“ ohne weitere Fragen."""
         return self.kind in 'AL' and self._jobs is not None and self.status in ('offen', 'opt')
+
+
+# Programmnamen (argv[0], Skript oder -m Modul) der eigenen Apps, für Schließen und Wiederöffnen beim Update
+APP_PROCS = {
+    'capture': ('feder-capture',), 'control': ('feder-control',), 'editor': ('feder-editor',), 'faceid': ('faceid',),
+    'files': ('feder-files',), 'notes': ('feder-note', 'feder_note', 'feder-pad', 'feder_pad'),
+    'office': ('feder-office', 'wordcraft', 'gridcraft', 'deckcraft'), 'printer': ('feder-printer',), 'tresor': ('feder-tresor',),
+}
+
+
+def find_procs(names):
+    """Eigene laufende Prozesse, deren Programm einer der Namen ist: [(pid, argv)]."""
+    me, uid, found = os.getpid(), os.getuid(), []
+    for d in os.listdir('/proc'):
+        if not d.isdigit() or int(d) == me:
+            continue
+        try:
+            if os.stat(f'/proc/{d}').st_uid != uid:
+                continue
+            argv = [a for a in open(f'/proc/{d}/cmdline', 'rb').read().decode('utf-8', 'replace').split('\0') if a]
+        except OSError:
+            continue
+        if not argv or '--sudo' in argv or '--askpass' in argv:
+            continue
+        cand = [os.path.basename(argv[0])]
+        if cand[0].startswith('python') and len(argv) > 1:
+            cand.append(argv[2] if argv[1] == '-m' and len(argv) > 2 else os.path.basename(argv[1]))
+        if any(c in names for c in cand):
+            found.append((int(d), argv))
+    return found
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return not open(f'/proc/{pid}/stat').read().split(') ')[1].startswith('Z')
+    except (OSError, IndexError):
+        return False
+
+
+def close_procs(procs, wait=15):
+    """Normal beenden (SIGTERM, wie beim Abmelden), nie hart. True, wenn alle zu sind."""
+    for pid, _a in procs:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    end = time.time() + wait
+    while time.time() < end and any(alive(p) for p, _a in procs):
+        time.sleep(0.3)
+    return not any(alive(p) for p, _a in procs)
+
+
+def reopen(argvs):
+    for argv in argvs:
+        try:
+            subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True, cwd=HOME)
+        except OSError as e:
+            log(f'Wiederöffnen {argv[0]}: {e}')
+
+
+def close_reopen_jobs(name, names, jobs):
+    held = {'argv': []}
+
+    def close():
+        procs = find_procs(names)
+        if not procs:
+            return True, ''
+        held['argv'] = [a for _p, a in procs]
+        if not close_procs(procs):
+            held['argv'] = []
+            return False, f'{name} ist noch offen'
+        return True, ''
+
+    def again():
+        reopen(held['argv'])
+        return True, ''
+    j = Job('user', f'Wieder öffnen: {name}', again)
+    j.always = True
+    return [Job('user', f'{name} wird geschlossen', close)] + jobs + [j]
+
+
+def flatpak_running():
+    """Laufende Flatpak-Apps: {app_id: [pid der App]}."""
+    code, out = run(['flatpak', 'ps', '--columns=child-pid,application'], 20)
+    apps = {}
+    for line in out.splitlines() if code == 0 else []:
+        parts = line.split()
+        if len(parts) == 2 and parts[0].isdigit():
+            apps.setdefault(parts[1], []).append(int(parts[0]))
+    return apps
 
 
 def flatpak_job(app_id, name):
@@ -982,9 +1078,24 @@ def chk_updates():
 
 def job_updates():
     def flat():
-        code, out = run_live(['flatpak', 'update', '-y', '--noninteractive'], 3600)
+        # offene Apps mit Update vorher normal schließen und danach wieder öffnen (Lia 28.12.)
+        code, out = run(['flatpak', 'remote-ls', '--updates', '--app', '--columns=application'], 120)
+        updates = set(out.split()) if code == 0 else set()
+        running = {a: pids for a, pids in flatpak_running().items() if a in updates}
+        closed, still = [], []
+        for app, pids in running.items():
+            if close_procs([(p, None) for p in pids]):
+                closed.append(app)
+            else:
+                still.append(app)
+        cmd = ['flatpak', 'update', '-y', '--noninteractive'] + [a for a in updates if a not in still] if still else \
+            ['flatpak', 'update', '-y', '--noninteractive']
+        code, out = run_live(cmd, 3600) if not still or len(cmd) > 4 else (0, '')
+        reopen([['flatpak', 'run', a] for a in closed])
         STATE['updates_um'] = time.time()
         save_state(STATE)
+        if code == 0 and still:
+            return False, ', '.join(still) + ' ist noch offen'
         return code == 0, out[-300:]
     return [Job('root', 'System wird aktualisiert', ['dnf-upgrade']), Job('user', 'Flatpak-Apps werden aktualisiert', flat)]
 

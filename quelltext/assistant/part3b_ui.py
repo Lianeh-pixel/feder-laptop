@@ -776,7 +776,7 @@ class Window(Adw.ApplicationWindow):
                 for i, (s, j) in enumerate(jobs):
                     if self.cancel:
                         break
-                    if s.id in result['failed']:
+                    if s.id in result['failed'] and not getattr(j, 'always', False):
                         continue
                     ok, msg = True, ''
                     if j.kind == 'root':

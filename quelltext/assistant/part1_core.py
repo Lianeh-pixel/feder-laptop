@@ -3,14 +3,14 @@
 # Fedora Workstation mit GNOME. Prüft selbst, was schon erledigt ist. Speichert keine Passwörter.
 import warnings
 warnings.filterwarnings('ignore', category=DeprecationWarning)
-import gi, os, re, sys, json, glob, shutil, threading, subprocess, urllib.request, urllib.parse, time, tarfile, tempfile
+import gi, os, re, sys, signal, json, glob, shutil, threading, subprocess, urllib.request, urllib.parse, time, tarfile, tempfile
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.1.14'
+VERSION = '1.1.15'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
