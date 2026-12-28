@@ -708,8 +708,14 @@ class Window(Adw.ApplicationWindow):
 
     def show_result(self, steps, failed, term, back, msgs=None, cancelled=False):
         msgs = msgs or {}
-        p = Page(self)
         flow = getattr(self, 'flow', None) is not None
+        if not flow and back == 'home' and not failed and not cancelled and not term:
+            # Änderung in den Einstellungen geklappt: ohne Erledigt-Seite zurück
+            save_profile()
+            self.go(back)
+            self.update_home()
+            return
+        p = Page(self)
         ring = Ring(180 if flow else 220)
         ring.set_margin_top(100 if flow else 56)
         p.body.append(ring)
