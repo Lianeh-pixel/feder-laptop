@@ -695,27 +695,44 @@ def chk_diashow():
     return 'ok' if 'feder-diashow' in (gget(BG, 'picture-uri') or '') and os.path.exists(DIASHOW_XML) else 'offen'
 
 
-def diashow_jobs(folder, seconds):
+def diashow_local():
+    """Bilder der laufenden Diashow (lokale Kopien)."""
+    try:
+        return sorted(os.path.join(DIASHOW_DIR, f) for f in os.listdir(DIASHOW_DIR) if f.lower().endswith(PIC_EXT))
+    except OSError:
+        return []
+
+
+def diashow_jobs(source, seconds):
+    """source: Ordner oder Liste einzelner Bilder (Lia 28.12.: Bilder einzeln wählen)."""
     def work():
-        pics = diashow_pictures(folder)
+        pics = diashow_pictures(source) if isinstance(source, str) else [x for x in source if os.path.isfile(x)]
         if len(pics) < 2:
-            return False, 'Im Ordner sind weniger als zwei Bilder'
+            return False, 'Weniger als zwei Bilder gewählt'
         os.makedirs(DIASHOW_DIR, exist_ok=True)
         if not os.path.exists(DIASHOW_VORHER):
             json.dump({k: gget(BG, k) for k in ('picture-uri', 'picture-uri-dark', 'picture-options')},
                       open(DIASHOW_VORHER, 'w', encoding='utf-8'))
-        for f in os.listdir(DIASHOW_DIR):  # alte Bilder weg
-            if f.lower().endswith(PIC_EXT):
-                os.remove(os.path.join(DIASHOW_DIR, f))
-        local = []
-        for i, src in enumerate(pics, 1):
+        neu = DIASHOW_DIR + '.neu'
+        shutil.rmtree(neu, ignore_errors=True)
+        os.makedirs(neu)
+        names = []
+        for i, src in enumerate(pics, 1):  # erst kopieren (Quelle kann eine alte Kopie sein), dann tauschen
             if CANCEL[0]:
+                shutil.rmtree(neu, ignore_errors=True)
                 return False, 'Abgebrochen'
-            dst = os.path.join(DIASHOW_DIR, f'{i:03d}{os.path.splitext(src)[1].lower()}')
-            shutil.copyfile(src, dst)
-            local.append(dst)
+            n = f'{i:03d}{os.path.splitext(src)[1].lower()}'
+            shutil.copyfile(src, os.path.join(neu, n))
+            names.append(n)
             if LINE_SINK[0]:
                 LINE_SINK[0](f'[{i}/{len(pics)}] {os.path.basename(src)}')
+        for f in os.listdir(DIASHOW_DIR):
+            if f.lower().endswith(PIC_EXT):
+                os.remove(os.path.join(DIASHOW_DIR, f))
+        for n in names:
+            os.replace(os.path.join(neu, n), os.path.join(DIASHOW_DIR, n))
+        shutil.rmtree(neu, ignore_errors=True)
+        local = [os.path.join(DIASHOW_DIR, n) for n in names]
         from xml.sax.saxutils import escape
         parts = ['<background>', '  <starttime><year>2026</year><month>1</month><day>1</day>'
                  '<hour>0</hour><minute>0</minute><second>0</second></starttime>']
@@ -731,7 +748,7 @@ def diashow_jobs(folder, seconds):
         gset(BG, 'picture-uri', f"'{uri}'")
         gset(BG, 'picture-uri-dark', f"'{uri}'")
         gset(BG, 'picture-options', "'zoom'")
-        STATE.setdefault('wahl', {})['diashow'] = {'ordner': folder, 'sekunden': seconds}
+        STATE.setdefault('wahl', {})['diashow'] = {'ordner': source if isinstance(source, str) else '', 'sekunden': seconds}
         save_state(STATE)
         return True, f'{len(local)} Bilder'
     return [Job('user', 'Diashow wird eingerichtet', work)]
@@ -1767,6 +1784,49 @@ def set_background(stem):
     return True, ''
 
 
+OWN_BG_DIR = os.path.join(HOME, '.local', 'share', 'backgrounds', 'feder-eigenes')
+
+
+def set_own_background(src):
+    """Selbst gewähltes Bild: lokal kopieren (klappt auch ohne Cloud), hell und dunkel gleich."""
+    os.makedirs(OWN_BG_DIR, exist_ok=True)
+    dst = os.path.join(OWN_BG_DIR, 'bild-' + str(int(time.time())) + os.path.splitext(src)[1].lower())
+    shutil.copyfile(src, dst)
+    for f in os.listdir(OWN_BG_DIR):
+        if os.path.join(OWN_BG_DIR, f) != dst:
+            os.remove(os.path.join(OWN_BG_DIR, f))
+    for k in ('picture-uri', 'picture-uri-dark'):
+        gset(BG, k, f"'file://{dst}'")
+    gset(BG, 'picture-options', "'zoom'")
+    gset('org.gnome.desktop.screensaver', 'picture-uri', f"'file://{dst}'")
+    STATE.setdefault('wahl', {})['hintergrund'] = 'eigenes'
+    save_state(STATE)
+    mark('hintergrund')
+
+
+def style_dark():
+    return gget('org.gnome.desktop.interface', 'color-scheme') == "'prefer-dark'"
+
+
+def set_style(dark):
+    gset('org.gnome.desktop.interface', 'color-scheme', "'prefer-dark'" if dark else "'default'")
+
+
+# Dock-Größe (Dash to Dock)
+DOCK_SIZES = [('Klein', 32), ('Mittel', 40), ('Groß', 48), ('Sehr groß', 64)]
+
+
+def dock_size():
+    try:
+        return int(run(['dconf', 'read', '/org/gnome/shell/extensions/dash-to-dock/dash-max-icon-size'], 10)[1].strip() or 48)
+    except ValueError:
+        return 48
+
+
+def set_dock_size(px):
+    run(['dconf', 'write', '/org/gnome/shell/extensions/dash-to-dock/dash-max-icon-size', str(int(px))], 10)
+
+
 def background_jobs():
     return [Job('user', 'Hintergrund wird eingestellt', lambda: set_background(BACKGROUNDS[0][1]))]
 
@@ -1846,31 +1906,31 @@ def build_steps():
              chk_app(None, ('claude-desktop',), ('claude-desktop', 'claude-desktop-rpm')), claude_job, open_cmd=['claude-desktop']))
     add(Step('discord', A, 'Discord', 'L', 'Chat und Sprache.', chk_app('com.discordapp.Discord', ('discord',)),
              lambda: flatpak_job('com.discordapp.Discord', 'Discord'), open_cmd=open_flatpak('com.discordapp.Discord')))
-    add(Step('capture', A, 'Feder Capture', 'L',
+    add(Step('capture', A, 'Capture', 'L',
              'Bildschirmfotos und Videos, mit Einzeichnen und Texterkennung. Kürzel: Strg+Alt+S Bereich, Strg+Alt+R Video, Strg+Alt+F Fenster.',
              with_update(chk_cmd('feder-capture'), r'^capture-([0-9.]+)-installieren\.sh$', cmd='feder-capture'), lambda: feder_term_job('Capture', r'^capture-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-capture']))
-    add(Step('control', A, 'Feder Control', 'L',
+    add(Step('control', A, 'Control', 'L',
              'Updates, Geräte, Rollback und dein Bitwarden-Server. Den Server richtest du später direkt in Control ein.',
              with_update(chk_cmd('feder-control'), r'^control-([0-9.]+)-installieren\.sh$', cmd='feder-control'), lambda: feder_term_job('Control', r'^control-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-control']))
-    add(Step('editor', A, 'Feder Editor', 'L',
+    add(Step('editor', A, 'Editor', 'L',
              'Einfacher Texteditor ohne Formatierung, öffnet Textdateien und Protokolle.',
              with_update(chk_cmd('feder-editor'), r'^editor-([0-9.]+)-installieren\.sh$', cmd='feder-editor'), lambda: feder_term_job('Editor', r'^editor-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-editor']))
-    add(Step('faceid', A, 'Feder FaceID', 'L', 'Gesichtserkennung einrichten und testen.', with_update(chk_cmd('faceid'), r'^faceid-([0-9.]+)-installieren\.sh$', cmd='faceid'),
+    add(Step('faceid', A, 'FaceID', 'L', 'Gesichtserkennung einrichten und testen.', with_update(chk_cmd('faceid'), r'^faceid-([0-9.]+)-installieren\.sh$', cmd='faceid'),
              lambda: feder_term_job('FaceID', r'^faceid-([0-9.]+)-installieren\.sh$'), open_cmd=['faceid']))
-    add(Step('files', A, 'Feder Files', 'L', 'Dateien mit deinen Ordnerbildern in der Leiste.', chk_files,
+    add(Step('files', A, 'Files', 'L', 'Dateien mit deinen Ordnerbildern in der Leiste.', chk_files,
              files_job, open_cmd=['feder-files']))
-    add(Step('notes', A, 'Feder Notes', 'L', 'Aufgaben und Notizen, abgeglichen mit dem Handy.', with_update(chk_app(None, ('feder-note', 'feder-pad')), r'^feder-note-([0-9.]+)-\d+\.fc\d+\.noarch\.rpm$', rpm='feder-note'),
+    add(Step('notes', A, 'Notes', 'L', 'Aufgaben und Notizen, abgeglichen mit dem Handy.', with_update(chk_app(None, ('feder-note', 'feder-pad')), r'^feder-note-([0-9.]+)-\d+\.fc\d+\.noarch\.rpm$', rpm='feder-note'),
              lambda: feder_rpm_job('Notes', r'^feder-note-([0-9.]+)-\d+\.fc\d+\.noarch\.rpm$', 'dist', APPS_REPO),
              open_cmd=['feder-note']))
-    add(Step('office', A, 'Feder Office', 'L', 'Texte, Tabellen und Präsentationen.', with_update(chk_app(None, ('feder-office',)), r'feder-office-([0-9.]+)-linux-x86_64\.rpm$', rpm='feder-office', where='releases', repo=OFFICE_REPO),
+    add(Step('office', A, 'Office', 'L', 'Texte, Tabellen und Präsentationen.', with_update(chk_app(None, ('feder-office',)), r'feder-office-([0-9.]+)-linux-x86_64\.rpm$', rpm='feder-office', where='releases', repo=OFFICE_REPO),
              lambda: feder_rpm_job('Office', r'feder-office-([0-9.]+)-linux-x86_64\.rpm$', 'releases', OFFICE_REPO),
              open_cmd=['feder-office']))
-    add(Step('printer', A, 'Feder Printer', 'L', 'Drucken, Scannen und Tonerstand an einem Ort. Deinen Drucker verbindest du danach direkt in Printer.', with_update(chk_cmd('feder-printer'), r'^printer-([0-9.]+)-installieren\.sh$', cmd='feder-printer'),
+    add(Step('printer', A, 'Printer', 'L', 'Drucken, Scannen und Tonerstand an einem Ort. Deinen Drucker verbindest du danach direkt in Printer.', with_update(chk_cmd('feder-printer'), r'^printer-([0-9.]+)-installieren\.sh$', cmd='feder-printer'),
              lambda: feder_term_job('Printer', r'^printer-([0-9.]+)-installieren\.sh$'), open_cmd=['feder-printer']))
-    add(Step('tresor', A, 'Feder Tresor', 'L',
+    add(Step('tresor', A, 'Tresor', 'L',
              'Öffnet und schließt deinen verschlüsselten Ordner. Wartet, bis du unter Cloud einen Ordner verschlüsselt hast.',
              with_update(chk_tresor_app, r'^tresor-([0-9.]+)-installieren\.sh$', cmd='feder-tresor'), lambda: feder_term_job('Tresor', r'^tresor-([0-9.]+)-installieren\.sh$'),
              open_cmd=['feder-tresor']))
@@ -1878,8 +1938,8 @@ def build_steps():
              lambda: flatpak_job('me.proton.Mail', 'Proton Mail'), open_cmd=open_flatpak('me.proton.Mail')))
     add(Step('steam', A, 'Steam', 'L', 'Spiele. Dazu kommen die Regeln für Controller (steam-devices).', chk_steam,
              steam_jobs, open_cmd=open_flatpak('com.valvesoftware.Steam')))
-    add(Step('chiaki', A, 'chiaki-ng', 'L', 'PS5 Remote Play: deine PS5 übers Netzwerk am Rechner spielen, nur wenn du es brauchst.',
-             chk_app('io.github.streetpea.Chiaki4deck'), lambda: flatpak_job('io.github.streetpea.Chiaki4deck', 'chiaki-ng'),
+    add(Step('chiaki', A, 'PS5', 'L', 'PS5 Remote Play: deine PS5 übers Netzwerk am Rechner spielen, nur wenn du es brauchst.',
+             chk_app('io.github.streetpea.Chiaki4deck'), lambda: flatpak_job('io.github.streetpea.Chiaki4deck', 'PS5'),
              open_cmd=open_flatpak('io.github.streetpea.Chiaki4deck'), optional=True))
     add(Step('autostart', A, 'Apps beim Anmelden', 'A', 'Startet Proton Mail und deinen Passwortmanager beim Anmelden. Ändern: Schalter je App.',
              chk_autostart, autostart_jobs, assist='autostart'))
@@ -1938,6 +1998,8 @@ def build_steps():
               chk_uebersicht, uebersicht_jobs)
     st.undo = uebersicht_undo
     add(st)
+    add(Step('dockgroesse', 'Aussehen', 'Dock-Größe', 'A', 'Größe der Symbole im Dock.',
+             lambda: 'ok' if ext_installed(DOCK_UUID) else 'wartet'))
     st = Step('dockzahlen', 'Aussehen', 'Keine Zahlen am Dock', 'A',
               'Blendet die Zahlen-Blasen an den App-Symbolen im Dock aus. Benachrichtigungen kommen weiter.',
               chk_dock_badges, job_dock_badges)
@@ -1970,9 +2032,10 @@ def build_steps():
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
 # Erledigte Schritte, die man später noch anpassen möchte: zeigen „Ändern“ statt nur einen Haken
 CHANGEABLE = {'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild', 'anmeldebild',
-              'energie', 'webapps'}
+              'energie', 'webapps', 'dockgroesse'}
 # Was sich nicht sicher einstellen lässt (Start, Verschlüsselung), erscheint in den Einstellungen nur, wenn etwas zu tun ist
 HIDE_WHEN_OK = {'flathub', 'tastatur', 'secureboot', 'wiederherstellung', 'zuklappen'}
+HIDE_IN_SETTINGS = {'bitwarden'}  # steckt in der Zeile Passwortmanager (Öffnen, Entsperren)
 WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Apps', 'dockzahlen': 'Aussehen', 'dockfarbe': 'Aussehen', 'dockhide': 'Aussehen', 'dockmulti': 'Aussehen'}
 
 CATS = ['Anmeldung', 'Passwortmanager', 'Aussehen', 'Apps', 'Cloud', 'System']
@@ -1989,7 +2052,7 @@ MANUAL = {
     'hintergrund': ('Such dir ein Bild und eine Akzentfarbe aus', 'Einstellungen öffnen',
                     lambda: settings_panel('background', 'appearance')),
     'profilbild': ('Wähl in den Einstellungen ein Bild für dein Konto', 'Einstellungen öffnen',
-                   lambda: settings_panel('system users', 'users')),
+                   lambda: settings_panel('users', 'system users')),
     'drucker': ('Verbinde deinen Drucker und druck eine Testseite', 'Printer öffnen', lambda: open_printer()),
     'anmeldebild': ('Wähl in „Login Manager Settings“ ein Bild für die Anmeldung', 'Öffnen',
                     'io.github.realmazharhussain.GdmSettings'),

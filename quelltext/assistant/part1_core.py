@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.1.21'
+VERSION = '1.1.22'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -338,11 +338,19 @@ def start(cmd):
         return False
 
 
+_PANELS = []
+
+
 def settings_panel(*panels):
-    """GNOME-Einstellungen bei einer Seite öffnen (Namen wechseln je nach Version)."""
+    """GNOME-Einstellungen genau bei der Seite öffnen. Die Namen wechseln je nach Version: zuerst einen
+    Namen nehmen, den gnome-control-center --list kennt (sonst öffnet es nur die Startseite)."""
+    if not _PANELS:
+        code, out = run(['gnome-control-center', '--list'], 15)
+        _PANELS.extend(w.split()[0] for w in out.splitlines() if w.strip() and code == 0)
     for p in panels:
-        if start(['gnome-control-center'] + p.split()):
+        if (not _PANELS or p.split()[0] in _PANELS) and start(['gnome-control-center'] + p.split()):
             return
+    start(['gnome-control-center'] + panels[0].split())
 
 
 def find_terminal():

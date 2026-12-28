@@ -1040,7 +1040,7 @@ class Window(Adw.ApplicationWindow):
 
         def opened():
             self.recheck = True
-            settings_panel('system users', 'users')
+            settings_panel('users', 'system users')
         p.buttons(button('Einstellungen öffnen', 'second', opened, 236),
                   button('Erledigt', 'main', lambda: (self.step('finger').check(), self.go('steps')), 236))
         self.put('assist', p)
@@ -1194,44 +1194,92 @@ class Window(Adw.ApplicationWindow):
     def a_diashow(self):
         s = self.step('diashow')
         old = STATE.get('wahl', {}).get('diashow', {})
-        sel = {'folder': old.get('ordner') if old.get('ordner') and os.path.isdir(old['ordner']) else None,
-               'secs': old.get('sekunden', 900)}
-        p = self.assist_page('image', PETROL, 'Diashow', 'Wechselnde Hintergrundbilder',
-                             'Wähl einen Ordner mit Bildern. Sie werden auf den Laptop kopiert, so klappt es auch ohne Cloud.')
-        row = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER, margin_top=30)
-        info = label('', 'row-name')
-        row.append(info)
-        pick_btn = Gtk.Button(label='Ordner wählen')
-        pick_btn.add_css_class('openlink')
-        row.append(pick_btn)
-        p.body.append(row)
-        chips = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER, margin_top=10)
-        wl = label('Wechseln alle', 'sub', center=True)
-        wl.set_margin_top(26)
-        p.body.append(wl)
+        start_pics = diashow_local() if chk_diashow() == 'ok' else []
+        sel = {'pics': list(start_pics), 'on': set(start_pics), 'secs': old.get('sekunden', 900)}
+        if TEST and not sel['pics']:
+            sel['pics'] = diashow_pictures(os.path.join(HOME, 'Bilder'))
+            sel['on'] = set(sel['pics'][:3])
+        p = Page(self, back='home')
+        h = label('Diashow', 'h1', center=True)
+        h.set_margin_top(84)
+        p.body.append(h)
+        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=5, min_children_per_line=3,
+                           column_spacing=10, row_spacing=10, halign=Gtk.Align.CENTER, valign=Gtk.Align.START, homogeneous=False)
+        flow.set_margin_top(20)
+        sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=230, max_content_height=230,
+                                propagate_natural_height=True)
+        sc.set_child(flow)
+        p.body.append(sc)
+        add_row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER, margin_top=14)
+        p.body.append(add_row)
+        chips = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER, margin_top=18)
         p.body.append(chips)
         cards = []
 
+        def tile(path):
+            b = Gtk.Button(halign=Gtk.Align.CENTER, valign=Gtk.Align.START)
+            b.add_css_class('card')
+            tw, th = 128, 72
+            area = Gtk.DrawingArea(content_width=tw, content_height=th, hexpand=False, vexpand=False,
+                                   halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+            try:
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, tw * 2, th * 2, False)
+
+                def draw(_a, cr, w, h, pb=pb):
+                    cr.scale(w / pb.get_width(), h / pb.get_height())
+                    Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+                    cr.paint()
+                area.set_draw_func(draw)
+            except GLib.Error:
+                pass
+            b.set_child(area)
+            b.connect('clicked', lambda _b, x=path: (sel['on'].symmetric_difference_update({x}), refresh()))
+            return b
+
+        def rebuild():
+            while (c := flow.get_first_child()) is not None:
+                flow.remove(c)
+            for x in sel['pics']:
+                flow.append(tile(x))
+            refresh()
+
         def refresh():
-            f = sel['folder']
-            n = len(diashow_pictures(f)) if f else 0
-            info.set_label(f'{os.path.basename(f)} · {n} Bilder' if f else 'Noch kein Ordner gewählt')
-            go_btn.set_sensitive(n >= 2)
+            for i, x in enumerate(sel['pics']):
+                child = flow.get_child_at_index(i)
+                if child:
+                    (child.get_child().add_css_class if x in sel['on'] else child.get_child().remove_css_class)('sel')
             for c, (_, secs) in zip(cards, self.INTERVALS):
                 (c.add_css_class if secs == sel['secs'] else c.remove_css_class)('sel')
+            go_btn.set_sensitive(len(sel['on']) >= 2)
 
-        for text, secs in self.INTERVALS:
-            b = Gtk.Button(label=text)
-            b.add_css_class('card')
-            b.set_size_request(130, 52)
-            b.connect('clicked', lambda _b, v=secs: (sel.update(secs=v), refresh()))
-            cards.append(b)
-            chips.append(b)
+        def add(paths):
+            for x in paths:
+                if x not in sel['pics']:
+                    sel['pics'].append(x)
+                sel['on'].add(x)
+            rebuild()
 
-        def choose(*_):
-            dlg = Gtk.FileDialog(title='Ordner mit Bildern wählen')
-            start_dir = sel['folder'] or GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or HOME
-            dlg.set_initial_folder(Gio.File.new_for_path(start_dir))
+        def pick_files(*_):
+            dlg = Gtk.FileDialog(title='Bilder hinzufügen')
+            flt = Gtk.FileFilter()
+            flt.set_name('Bilder')
+            for e in PIC_EXT:
+                flt.add_suffix(e.lstrip('.'))
+            store = Gio.ListStore.new(Gtk.FileFilter)
+            store.append(flt)
+            dlg.set_filters(store)
+            dlg.set_initial_folder(Gio.File.new_for_path(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or HOME))
+
+            def got(d, res):
+                try:
+                    files = d.open_multiple_finish(res)
+                except GLib.Error:
+                    return
+                add([files.get_item(i).get_path() for i in range(files.get_n_items()) if files.get_item(i).get_path()])
+            dlg.open_multiple(self, None, got)
+
+        def pick_folder(*_):
+            dlg = Gtk.FileDialog(title='Ordner hinzufügen')
 
             def got(d, res):
                 try:
@@ -1239,17 +1287,33 @@ class Window(Adw.ApplicationWindow):
                 except GLib.Error:
                     return
                 if f and f.get_path():
-                    sel['folder'] = f.get_path()
-                    refresh()
+                    add(diashow_pictures(f.get_path()))
             dlg.select_folder(self, None, got)
-        pick_btn.connect('clicked', choose)
+
+        for text, fn in (('Bilder hinzufügen', pick_files), ('Ordner hinzufügen', pick_folder)):
+            b = Gtk.Button(label=text)
+            b.add_css_class('openlink')
+            b.connect('clicked', fn)
+            add_row.append(b)
+        for text, secs in self.INTERVALS:
+            b = Gtk.Button(label=text)
+            b.add_css_class('card')
+            b.set_size_request(120, 48)
+            b.connect('clicked', lambda _b, v=secs: (sel.update(secs=v), refresh()))
+            cards.append(b)
+            chips.append(b)
 
         def go():
-            s._jobs = lambda: diashow_jobs(sel['folder'], sel['secs'])
-            self.run_steps([s])
+            chosen = [x for x in sel['pics'] if x in sel['on']]
+            s._jobs = lambda: diashow_jobs(chosen, sel['secs'])
+            self.run_steps([s], back='home')
         go_btn = button('Starten', 'main', go, 236)
-        p.buttons(button('Abbrechen', 'second', lambda: self.go('steps'), 236), go_btn)
-        refresh()
+        btns = [button('Abbrechen', 'second', lambda: self.go('home'), 236)]
+        if chk_diashow() == 'ok':
+            btns.append(button('Diashow aus', 'second', lambda: self.run_steps(
+                [Step('diashow-aus', s.cat, 'Diashow aus', 'A', '', lambda: 'offen', diashow_undo)], back='home'), 236))
+        p.buttons(*btns, go_btn)
+        rebuild()
         self.put('assist', p)
 
     def a_recovery(self):

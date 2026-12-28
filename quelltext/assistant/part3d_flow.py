@@ -54,7 +54,7 @@ button.linkchip:hover { background-color: rgba(255,255,255,.9); }
 .sechead { font-size: 15px; font-weight: 650; color: #1F2B2D; }
 .kcard { background-color: rgba(255,255,255,.72); border-radius: 12px; padding: 10px 18px; min-height: 52px; }
 button.kcardbtn { background: none; box-shadow: none; padding: 0; border-radius: 12px; }
-button.kcardbtn:hover .kcard { background-color: rgba(255,255,255,.95); }
+button.kcardbtn:hover .kcard, button.kcardbtn:hover .hero { background-color: rgba(255,255,255,.95); }
 .groupname { font-size: 21px; font-weight: 600; }
 .stepname { font-size: 12px; color: #5D6D6E; }
 .stepname.now { color: #1F2B2D; font-weight: 600; }
@@ -77,21 +77,16 @@ def open_app(cmd, step_id):
 APP_WIN = [None]
 # Karten, die direkt das Einrichtungsfenster öffnen
 SETUP_WINDOWS = {
-    'finger': lambda: settings_panel('system users', 'users'),
+    'finger': lambda: settings_panel('users', 'system users'),
     'gesicht': open_app('faceid', 'faceid'),
 }
 # Verknüpfungen oben je Bereich: eigene Apps und die passende Seite der GNOME-Einstellungen
 CAT_LINKS = {
-    'Anmeldung': [('FaceID', open_app('faceid', 'faceid')), ('Fingerabdruck', lambda: settings_panel('system users', 'users')),
-                  ('Benutzer', lambda: settings_panel('system users', 'users'))],
-    'Passwortmanager': [('Datenschutz und Sicherheit', lambda: settings_panel('privacy', 'security'))],
-    'Aussehen': [('Darstellung', lambda: settings_panel('appearance', 'background')),
-                 ('Erweiterungen', lambda: start(['gnome-extensions-app']) or start(['flatpak', 'run', 'com.mattjakeman.ExtensionManager']))],
-    'Apps': [('App-Einstellungen', lambda: settings_panel('applications'))],
-    'Cloud': [('Online-Konten', lambda: settings_panel('online-accounts'))],
-    'System': [('Control', open_app('feder-control', 'control')), ('Energie', lambda: settings_panel('power')),
-               ('Tastatur', lambda: settings_panel('keyboard')), ('Bildschirme', lambda: settings_panel('display')),
-               ('Profil sichern', lambda: APP_WIN[0].profile_save()), ('Profil laden', lambda: APP_WIN[0].profile_load())],
+    # Einstellen geht in Assistant vor; Links nur, wo es nicht anders geht (Lia 28.12.)
+    # (Text, Aktion, öffnet etwas außerhalb von Assistant)
+    'System': [('Control', open_app('feder-control', 'control'), True), ('Tastatur', lambda: APP_WIN[0].a_layout(), False),
+               ('Bildschirme', lambda: settings_panel('display'), True),
+               ('Profil sichern', lambda: APP_WIN[0].profile_save(), False), ('Profil laden', lambda: APP_WIN[0].profile_load(), False)],
 }
 
 
@@ -285,6 +280,7 @@ def home_settings(self):
     hero.set_margin_top(16)
     content.append(hero)
     rows = self.konfig_rows(cat)
+    rows.set_margin_top(14)
     rows.set_margin_bottom(30)
     content.append(rows)
     sw = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -318,6 +314,9 @@ def konfig_detail(self, s):
         return pm_name()
     if s.id == 'cloud' and s.status == 'ok':
         return ', '.join(sorted({os.path.basename(p) for r, p, u, sub in cloud_dirs() if os.path.ismount(p)}))
+    if s.id == 'dockgroesse' and s.status == 'ok':
+        px = dock_size()
+        return next((n for n, v in DOCK_SIZES if v == px), f'{px} px')
     if s.id == 'energie' and s.status == 'ok':
         bat, ac = power_now()
         return f'Akku {power_text(bat)} · Strom {power_text(ac)}'
@@ -334,7 +333,7 @@ WAIT_TEXT = {'tresor': 'Ordner verschlüsseln', 'webapps': 'Brave', 'dockzahlen'
              'dockhide': 'Dash to Dock', 'dockmulti': 'Dash to Dock'}
 SECTIONS = {
     'Aussehen': [('Hintergrund und Zeiger', ['hintergrund', 'diashow', 'mauszeiger']),
-                 ('Dock', ['dock', 'dockhide', 'dockmulti', 'dockfarbe', 'dockzahlen']),
+                 ('Dock', ['dock', 'dockgroesse', 'dockhide', 'dockmulti', 'dockfarbe', 'dockzahlen']),
                  ('Oberfläche', ['leiste', 'ordnen', 'pfeiltasten', 'uebersicht', 'uhr', 'papirus', 'symbole', 'inter']),
                  ('Erweiterungen', ['perfection', 'quick', 'tiling'])],
     'Apps': [('Allgemein', ['flathub', 'autostart', 'webapps']),
@@ -350,7 +349,7 @@ SECTIONS = {
 
 STEP_GLYPH = {
     'hintergrund': 'image', 'diashow': 'image', 'mauszeiger': 'pointer', 'dock': 'apps', 'dockhide': 'apps', 'dockmulti': 'monitor',
-    'dockfarbe': 'brush', 'dockzahlen': 'apps', 'leiste': 'monitor', 'uebersicht': 'search', 'uhr': 'history', 'papirus': 'star',
+    'dockfarbe': 'brush', 'dockzahlen': 'apps', 'dockgroesse': 'apps', 'leiste': 'monitor', 'uebersicht': 'search', 'uhr': 'history', 'papirus': 'star',
     'symbole': 'feather', 'ordnen': 'apps', 'pfeiltasten': 'keyboard', 'startbildschirm': 'lock', 'perfection': 'brush', 'quick': 'system', 'tiling': 'monitor',
     'flathub': 'download', 'autostart': 'power', 'webapps': 'apps', 'updates': 'download', 'energie': 'power', 'akku': 'battery',
     'akkuprozent': 'battery', 'zuklappen': 'devices', 'wecken': 'plug', 'tastatur': 'keyboard', 'secureboot': 'shield',
@@ -368,7 +367,7 @@ def konfig_hero(self, cat):
     """Übersichtskarte oben (wie in den Windows-Einstellungen): Bild oder Symbol, Stand, Verknüpfungen."""
     hero = Gtk.Box(spacing=24)
     hero.add_css_class('hero')
-    items = [x for x in self.visible(cat) if x.status != 'opt']
+    items = [x for x in self.visible(cat) if x.status != 'opt' and x.id not in HIDE_IN_SETTINGS]
     done = sum(1 for x in items if x.status == 'ok')
     if cat == 'Aussehen':
         uri = gget(BG, 'picture-uri') or ''
@@ -397,7 +396,7 @@ def konfig_hero(self, cat):
             pass
         hero.append(area)
         main = self.konfig_detail(self.step('hintergrund')) or 'Hintergrund'
-        sub = 'Mauszeiger ' + (gget('org.gnome.desktop.interface', 'cursor-theme') or '')
+        sub = ''
     else:
         g, col = CAT_ICON.get(cat, ('system', PETROL))
         circ = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=96, height_request=96)
@@ -411,22 +410,78 @@ def konfig_hero(self, cat):
         sub = ''
     t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER, hexpand=True)
     t.append(label(main, 'heroname'))
-    t.append(label(f'{done} von {len(items)} eingerichtet' + (f' · {sub}' if sub else ''), 'row-detail'))
+    rest = len(items) - done
+    if rest or sub:
+        t.append(label(' · '.join(x for x in (f'{rest} offen' if rest else '', sub) if x), 'row-detail'))
     links = CAT_LINKS.get(cat, [])
     if links:
         lr = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=8, row_spacing=8, max_children_per_line=3, margin_top=12, halign=Gtk.Align.START, homogeneous=False)
-        for txt, fn in links:
+        for txt, fn, ext in links:
             b = Gtk.Button()
             b.add_css_class('linkchip')
             inner = Gtk.Box(spacing=6)
             inner.append(Gtk.Label(label=txt))
-            inner.append(icon('out', PETROL, 14))
+            if ext:
+                inner.append(icon('out', PETROL, 14))
             b.set_child(inner)
             b.connect('clicked', lambda *_b, f=fn: (setattr(self, 'recheck', True), f()))
             lr.append(b)
         t.append(lr)
     hero.append(t)
+    if cat == 'Aussehen':
+        # Karte öffnet die Hintergrund-Auswahl
+        hero.append(icon('chev', MUTED, 18, 1.8))
+        b = Gtk.Button()
+        b.add_css_class('kcardbtn')
+        b.set_child(hero)
+        b.connect('clicked', lambda *_: self.start_assist(self.step('hintergrund')))
+        return b
     return hero
+
+
+# Echte App-Symbole in den Zeilen (Lia 28.12.): Starter-ID, sonst gleicher Name in der App-Übersicht
+APP_DESKTOP = {
+    'brave': ('com.brave.Browser', 'brave-browser'), 'discord': ('com.discordapp.Discord', 'discord'),
+    'proton': ('me.proton.Mail', 'proton-mail'), 'steam': ('com.valvesoftware.Steam', 'steam'),
+    'chiaki': ('io.github.streetpea.Chiaki4deck',), 'claude': ('claude-desktop', 'Claude'),
+    'control': ('io.github.lianehpixel.FederControl',), 'faceid': ('io.github.lianehpixel.FaceID',),
+    'files': ('io.github.lianehpixel.FederFiles',), 'notes': ('io.github.lianehpixel.FederNote',),
+    'office': ('feder-office', 'io.github.lianehpixel.FederOffice'), 'capture': ('io.github.lianehpixel.FederCapture', 'feder-capture'),
+    'editor': ('io.github.lianehpixel.FederEditor', 'feder-editor'), 'printer': ('io.github.lianehpixel.FederPrinter', 'feder-printer'),
+    'tresor': ('io.github.lianehpixel.FederTresor', 'feder-tresor'),
+}
+_APP_ICONS = {}
+# Kurze Erklärung beim Drüberfahren, nur bei Apps (Lia 28.12.)
+APP_TIPS = {
+    'capture': 'Bildschirmfotos und Aufnahmen', 'control': 'Updates und Systempflege', 'editor': 'Texte bearbeiten',
+    'faceid': 'Gesichtserkennung einrichten', 'files': 'Dateien mit Ordnerbildern', 'notes': 'Aufgaben und Notizen',
+    'office': 'Texte, Tabellen, Präsentationen', 'printer': 'Drucken und Scannen', 'tresor': 'Verschlüsselte Cloud-Ordner',
+    'brave': 'Browser', 'claude': 'Claude am Laptop', 'discord': 'Chat und Sprache', 'proton': 'E-Mail',
+    'steam': 'Spiele', 'chiaki': 'PS5 am Laptop spielen', 'webapps': 'Streaming und Maps als Apps',
+    'autostart': 'Apps beim Anmelden starten', 'flathub': 'Quelle für Apps',
+}
+
+
+def app_icon(s):
+    if s.id in _APP_ICONS:
+        return _APP_ICONS[s.id]
+    found = None
+    for did in APP_DESKTOP.get(s.id, ()):
+        try:
+            info = Gio.DesktopAppInfo.new(did + '.desktop')
+        except TypeError:
+            info = None
+        if info and info.get_icon():
+            found = info.get_icon()
+            break
+    if not found:
+        want = {s.name.lower(), s.name.replace('Feder ', '').lower()}
+        for info in Gio.AppInfo.get_all():
+            if (info.get_name() or '').lower() in want and info.get_icon():
+                found = info.get_icon()
+                break
+    _APP_ICONS[s.id] = found
+    return found
 
 
 def konfig_rows(self, cat):
@@ -440,7 +495,7 @@ def konfig_rows(self, cat):
         seen |= {x.id for x in group}
         if not group:
             continue
-        group = [x for x in group if not (x.status == 'ok' and x.id in HIDE_WHEN_OK)]
+        group = [x for x in group if not (x.status == 'ok' and x.id in HIDE_WHEN_OK) and x.id not in HIDE_IN_SETTINGS]
         if not group:
             continue
         if title and len(secs) > 1:
@@ -520,13 +575,21 @@ def konfig_row(self, s):
     inner = Gtk.Box(spacing=16)
     g = STEP_GLYPH.get(s.id, 'system')
     ib = Gtk.Box(width_request=28, valign=Gtk.Align.CENTER)
-    ib.append(icon(g, TEXT2, 22, 1.5))
+    gi_ = app_icon(s) if s.kind == 'L' else None
+    if gi_:
+        img = Gtk.Image.new_from_gicon(gi_)
+        img.set_pixel_size(28)
+        ib.append(img)
+    else:
+        ib.append(icon(g, TEXT2, 22, 1.5))
     inner.append(ib)
     t = text_rows(s.name, detail)
     t.get_last_child().set_ellipsize(Pango.EllipsizeMode.END)
     inner.append(t)
     inner.append(right)
     inner.add_css_class('kcard')
+    if s.cat == 'Apps' and s.id in APP_TIPS:
+        inner.set_tooltip_text(APP_TIPS[s.id])
     if act:
         b = Gtk.Button()
         b.add_css_class('kcardbtn')
@@ -771,8 +834,21 @@ def flow_pm(self):
         save_state(STATE)
         for i in ('passwortmanager', 'bitwarden'):
             self.step(i).check()
+        if not in_flow and sel['v'] == 'Bitwarden' and self.step('bitwarden').status != 'ok':
+            return self.start_assist(self.step('bitwarden'))  # Installieren und Entsperren mit Gesicht/Finger
         self.flow_install_pm()
-    p.buttons(button('Weiter', 'main', go, 236))
+    if in_flow:
+        p.buttons(button('Weiter', 'main', go, 236))
+    else:
+        # Bitwarden hat keine eigene Zeile mehr: Öffnen und Entsperren hier (Lia 28.12.)
+        btns = [button('Abbrechen', 'second', lambda: self.go('home'), 200)]
+        fp = pm_flatpak()
+        if fp and flatpak_ok(fp):
+            btns.append(button('Öffnen', 'second', lambda: start(['flatpak', 'run', fp]), 200))
+        if pm_name() == 'Bitwarden' and self.step('bitwarden').status == 'ok':
+            btns.append(button('Entsperren', 'second', lambda: self.start_assist(self.step('bitwarden')), 200))
+        btns.append(button('Übernehmen', 'main', go, 200))
+        p.buttons(*btns)
     self.put('assist', p)
 
 
@@ -912,10 +988,102 @@ def a_background(self):
         b.connect('clicked', choose)
         grid.attach(b, i, 0, 1, 1)
     p.body.append(grid)
+    # Hell oder dunkel (die Feder-Motive wechseln mit)
+    sl = label('Stil', 'sub', center=True)
+    sl.set_margin_top(26)
+    p.body.append(sl)
+    chips = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER, margin_top=10)
+    for text, dark in (('Hell', False), ('Dunkel', True)):
+        c = Gtk.Button(label=text)
+        c.add_css_class('card')
+        c.set_size_request(130, 48)
+        if style_dark() == dark:
+            c.add_css_class('sel')
+        c.connect('clicked', lambda _b, d=dark: (set_style(d), self.a_background()))
+        chips.append(c)
+    p.body.append(chips)
+
+    def own(*_):
+        dlg = Gtk.FileDialog(title='Bild wählen')
+        flt = Gtk.FileFilter()
+        flt.set_name('Bilder')
+        for e in PIC_EXT:
+            flt.add_suffix(e.lstrip('.'))
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(flt)
+        dlg.set_filters(store)
+        dlg.set_initial_folder(Gio.File.new_for_path(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or HOME))
+
+        def got(d, res):
+            try:
+                f = d.open_finish(res)
+            except GLib.Error:
+                return
+            if f and f.get_path():
+                if chk_diashow() == 'ok':
+                    for j in diashow_undo():
+                        j.payload()
+                set_own_background(f.get_path())
+                self.step('hintergrund').check()
+                self.go('home')
+        dlg.open(self, None, got)
     p.buttons(button('Diashow', 'second', lambda: self.a_diashow(), 200),
-              button('Eigenes Bild', 'second', lambda: (setattr(self, 'recheck', True), settings_panel('background', 'appearance')), 200),
-              button('Fertig', 'main', lambda: self.go('steps'), 200))
+              button('Eigenes Bild', 'second', own, 200),
+              button('Fertig', 'main', lambda: self.go('home'), 200))
     self.put('assist', p)
+
+
+def a_dock_size(self):
+    s = self.step('dockgroesse')
+    p = self.assist_page('apps', PETROL, 'Dock', 'Größe der Symbole', back='home')
+    chips = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER, margin_top=30)
+    cur = dock_size()
+    for text, px in DOCK_SIZES:
+        c = Gtk.Button(label=text)
+        c.add_css_class('card')
+        c.set_size_request(130, 52)
+        if px == cur:
+            c.add_css_class('sel')
+        c.connect('clicked', lambda _b, v=px: (set_dock_size(v), s.check(), self.a_dock_size()))
+        chips.append(c)
+    p.body.append(chips)
+    p.buttons(button('Fertig', 'main', lambda: self.go('home'), 236))
+    self.put('assist', p)
+
+
+Window.a_dock_size = a_dock_size
+
+LAYOUTS = [('Deutsch', 'de'), ('Deutsch ohne Tottasten', 'de+nodeadkeys'), ('Englisch (US)', 'us'), ('Englisch international', 'us+intl')]
+
+
+def layout_now():
+    m = re.search(r"\('xkb', '([^']+)'\)", gget('org.gnome.desktop.input-sources', 'sources') or '')
+    return m.group(1) if m else ''
+
+
+def a_layout(self):
+    """Tastaturbelegung nach der Anmeldung. Die Tastatur beim Start (Festplatten-Passwort) bleibt davon getrennt."""
+    p = self.assist_page('keyboard', PETROL, 'Tastatur', 'Belegung', back='home')
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER, margin_top=24)
+    box.set_size_request(340, -1)
+    cur = layout_now()
+    for name, code in LAYOUTS:
+        b = Gtk.Button()
+        b.add_css_class('radio')
+        inner = Gtk.Box(spacing=16)
+        holder = Gtk.Box(valign=Gtk.Align.CENTER)
+        holder.append(_radio_on() if code == cur else mark_circle('', 20))
+        inner.append(holder)
+        inner.append(text_rows(name, ''))
+        b.set_child(inner)
+        b.connect('clicked', lambda _b, c=code: (gset('org.gnome.desktop.input-sources', 'sources', f"[('xkb', '{c}')]"), self.a_layout()))
+        box.append(b)
+    p.body.append(box)
+    p.buttons(button('Fertig', 'main', lambda: self.go('home'), 236))
+    self.put('assist', p)
+
+
+Window.a_layout = a_layout
 
 
 Window.a_background = a_background
@@ -923,8 +1091,10 @@ _orig_start_assist = Window.start_assist
 
 
 def _start_assist(self, s):
-    if s.assist == 'hintergrund':
+    if s.assist == 'hintergrund' or s.id == 'hintergrund':
         self.a_background()
+    elif s.id == 'dockgroesse':
+        self.a_dock_size()
     elif s.assist == 'passwortmanager':
         self.flow_pm()
     else:
