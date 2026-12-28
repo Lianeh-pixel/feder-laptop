@@ -722,6 +722,7 @@ def dock_badges_undo():
 DIASHOW_DIR = os.path.join(HOME, '.local', 'share', 'backgrounds', 'feder-diashow')
 DIASHOW_XML = os.path.join(DIASHOW_DIR, 'diashow.xml')
 DIASHOW_VORHER = os.path.join(DIASHOW_DIR, 'vorher.json')
+DIASHOW_XML_DARK = os.path.join(DIASHOW_DIR, 'diashow-dunkel.xml')
 BG = 'org.gnome.desktop.background'
 PIC_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.jxl', '.avif')
 
@@ -746,8 +747,9 @@ def diashow_local():
         return []
 
 
-def diashow_jobs(source, seconds):
-    """source: Ordner oder Liste einzelner Bilder (Lia 28.12.: Bilder einzeln wählen)."""
+def diashow_jobs(source, seconds, dark=None):
+    """source: Ordner oder Liste einzelner Bilder (Lia 28.12.: Bilder einzeln wählen).
+    dark: Liste für den dunklen Stil (Feder-Standard: hell und dunkel getrennt), sonst gleiche Bilder."""
     def work():
         pics = diashow_pictures(source) if isinstance(source, str) else [x for x in source if os.path.isfile(x)]
         if len(pics) < 2:
@@ -777,19 +779,39 @@ def diashow_jobs(source, seconds):
         shutil.rmtree(neu, ignore_errors=True)
         local = [os.path.join(DIASHOW_DIR, n) for n in names]
         from xml.sax.saxutils import escape
-        parts = ['<background>', '  <starttime><year>2026</year><month>1</month><day>1</day>'
-                 '<hour>0</hour><minute>0</minute><second>0</second></starttime>']
-        for i, f in enumerate(local):
-            nxt = local[(i + 1) % len(local)]
-            parts.append(f'  <static><duration>{seconds}.0</duration><file>{escape(f)}</file></static>')
-            parts.append(f'  <transition><duration>2.0</duration><from>{escape(f)}</from><to>{escape(nxt)}</to></transition>')
-        parts.append('</background>')
-        tmp = DIASHOW_XML + '.neu'
-        open(tmp, 'w', encoding='utf-8').write('\n'.join(parts) + '\n')
-        os.replace(tmp, DIASHOW_XML)
+
+        def write_xml(files, path):
+            parts = ['<background>', '  <starttime><year>2026</year><month>1</month><day>1</day>'
+                     '<hour>0</hour><minute>0</minute><second>0</second></starttime>']
+            for i, f in enumerate(files):
+                nxt = files[(i + 1) % len(files)]
+                parts.append(f'  <static><duration>{seconds}.0</duration><file>{escape(f)}</file></static>')
+                parts.append(f'  <transition><duration>2.0</duration><from>{escape(f)}</from><to>{escape(nxt)}</to></transition>')
+            parts.append('</background>')
+            tmp = path + '.neu'
+            open(tmp, 'w', encoding='utf-8').write('\n'.join(parts) + '\n')
+            os.replace(tmp, path)
+        write_xml(local, DIASHOW_XML)
         uri = 'file://' + DIASHOW_XML
+        uri_dark = uri
+        dark_dir = os.path.join(DIASHOW_DIR, 'dunkel')
+        shutil.rmtree(dark_dir, ignore_errors=True)
+        if dark and len([x for x in dark if os.path.isfile(x)]) >= 2:
+            os.makedirs(dark_dir)
+            dl = []
+            for i, src in enumerate([x for x in dark if os.path.isfile(x)], 1):
+                n = os.path.join(dark_dir, f'{i:03d}{os.path.splitext(src)[1].lower()}')
+                shutil.copyfile(src, n)
+                dl.append(n)
+            write_xml(dl, DIASHOW_XML_DARK)
+            uri_dark = 'file://' + DIASHOW_XML_DARK
+        else:
+            try:
+                os.remove(DIASHOW_XML_DARK)
+            except OSError:
+                pass
         gset(BG, 'picture-uri', f"'{uri}'")
-        gset(BG, 'picture-uri-dark', f"'{uri}'")
+        gset(BG, 'picture-uri-dark', f"'{uri_dark}'")
         gset(BG, 'picture-options', "'zoom'")
         STATE.setdefault('wahl', {})['diashow'] = {'ordner': source if isinstance(source, str) else '', 'sekunden': seconds}
         save_state(STATE)
@@ -1870,8 +1892,41 @@ def set_dock_size(px):
     run(['dconf', 'write', '/org/gnome/shell/extensions/dash-to-dock/dash-max-icon-size', str(int(px))], 10)
 
 
+def feder_pictures(dark=False):
+    return [bg_paths(stem)[1 if dark else 0] for _n, stem in BACKGROUNDS]
+
+
 def background_jobs():
-    return [Job('user', 'Hintergrund wird eingestellt', lambda: set_background(BACKGROUNDS[0][1]))]
+    # Lia 28.12.: Standard ist eine Diashow aus den vier Feder-Motiven (hell und dunkel), alle 15 Min.
+    def mark_job():
+        mark('hintergrund')
+        return True, ''
+    return diashow_jobs(feder_pictures(), 900, dark=feder_pictures(True)) + [Job('user', 'Hintergrund gemerkt', mark_job)]
+
+
+def screens_to_cloud():
+    """Feder-Bilder in die Cloud unter System/Screens legen (Lia 28.12.), nur bei eingebundener Cloud,
+    einmal je Cloud, nie überschreiben oder löschen."""
+    done = set(STATE.get('screens_kopiert', []))
+    changed = False
+    for _r, path, _unit, _sub in cloud_dirs():
+        if path in done or not os.path.ismount(path):
+            continue
+        target = os.path.join(path, 'System', 'Screens')
+        try:
+            os.makedirs(target, exist_ok=True)
+            for name, stem in BACKGROUNDS:
+                for src, art in zip(bg_paths(stem), ('hell', 'dunkel')):
+                    dst = os.path.join(target, f'Feder {name} {art}.jpg')
+                    if os.path.isfile(src) and not os.path.exists(dst):
+                        shutil.copyfile(src, dst)
+        except OSError:
+            continue
+        done.add(path)
+        changed = True
+    if changed:
+        STATE['screens_kopiert'] = sorted(done)
+        save_state(STATE)
 
 
 def autostart_jobs():

@@ -76,6 +76,41 @@ button.radio { background: none; box-shadow: none; border-radius: 14px; padding:
 button.radio:hover { background-color: rgba(255,255,255,.6); }
 '''
 
+# Entwurf „ohne Kasten“ (Lia 28.12.): A ganz ohne, B nur Auswahl und Eingabefelder mit Fläche
+FLAT_COMMON = b'''
+.side { background-color: transparent; }
+button.siderow.sel { background-color: transparent; box-shadow: inset 3px 0 0 #17777C; border-radius: 0; }
+button.siderow.sel .sidename { color: #17777C; }
+button.siderow:hover { background-color: rgba(255,255,255,.35); }
+.kcard { background-color: transparent; border-radius: 12px; }
+button.kcardbtn:hover .kcard, button.kcardbtn:hover .hero { background-color: rgba(255,255,255,.45); }
+.hero { background-color: transparent; }
+.sechead { color: #5D6D6E; font-size: 13px; font-weight: 700; letter-spacing: .4px; }
+.bgtile { background-color: transparent; box-shadow: inset 0 0 0 1.5px rgba(31,43,45,.18); }
+'''
+FLAT_A = b'''
+.heroicon { background-color: transparent; }
+button.pill.soft { background: none; color: #17777C; padding: 4px 6px; }
+button.pill.soft:hover { background: none; color: #0F5B5F; }
+button.linkchip { background: none; padding: 4px 6px; }
+button.second { background: none; color: #1F2B2D; }
+button.second:hover { background: rgba(255,255,255,.35); }
+button.card { background-color: transparent; }
+button.card:hover { background-color: rgba(255,255,255,.35); }
+button.card.sel { background-color: transparent; box-shadow: inset 0 -3px 0 #17777C; border-radius: 0; }
+button.card.sel .cardname { color: #17777C; }
+entry { background-color: transparent; box-shadow: inset 0 -1.5px 0 rgba(31,43,45,.3); border-radius: 0; }
+entry:focus-within { box-shadow: inset 0 -2px 0 #17777C; outline: none; }
+'''
+FLAT_B = b'''
+button.card { background-color: transparent; }
+button.card:hover { background-color: rgba(255,255,255,.4); }
+button.card.sel { background-color: rgba(255,255,255,.8); box-shadow: inset 0 0 0 2px #17777C; }
+'''
+if os.environ.get('FA_FLAT') in ('A', 'B'):
+    CSS = CSS + FLAT_COMMON + (FLAT_A if os.environ['FA_FLAT'] == 'A' else FLAT_B)
+
+
 
 def open_app(cmd, step_id):
     """Eigene App öffnen, fehlt sie: über Assistant installieren."""

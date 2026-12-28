@@ -450,6 +450,11 @@ class Window(Adw.ApplicationWindow):
             load_profile()
             for s in self.steps:
                 s.check()
+            if not TEST:
+                try:
+                    screens_to_cloud()
+                except Exception:  # Cloud hängt o. Ä.: beim nächsten Mal wieder
+                    pass
             return True
 
         def done(_):
@@ -1345,9 +1350,9 @@ class Window(Adw.ApplicationWindow):
         old = STATE.get('wahl', {}).get('diashow', {})
         start_pics = diashow_local() if chk_diashow() == 'ok' else []
         sel = {'pics': list(start_pics), 'on': set(start_pics), 'secs': old.get('sekunden', 900)}
-        if TEST and not sel['pics']:
-            sel['pics'] = diashow_pictures(os.path.join(HOME, 'Bilder'))
-            sel['on'] = set(sel['pics'][:3])
+        if not sel['pics']:  # Lia 28.12.: Feder-Bilder vorausgewählt
+            sel['pics'] = [x for x in feder_pictures() if os.path.isfile(x)]
+            sel['on'] = set(sel['pics'])
         p = Page(self, back='home')
         h = label('Diashow', 'h1', center=True)
         h.set_margin_top(84)
@@ -1454,7 +1459,7 @@ class Window(Adw.ApplicationWindow):
 
         def go():
             chosen = [x for x in sel['pics'] if x in sel['on']]
-            s._jobs = lambda: diashow_jobs(chosen, sel['secs'])
+            s._jobs = lambda: diashow_jobs(chosen, sel['secs'], dark=feder_pictures(True) if sorted(chosen) == sorted(feder_pictures()) else None)
             self.run_steps([s], back='home')
         go_btn = button('Starten', 'main', go, 236)
         btns = [button('Abbrechen', 'second', lambda: self.go('home'), 236)]

@@ -29,7 +29,7 @@
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
             kind = {'hidrive': 'hidrive', 'gdrive': 'gdrive', 'onedrive': 'onedrive', 'dropbox': 'dropbox',
                     'nextcloud': 'nextcloud'}.get(rname, 'webdav')
-            var = os.environ.get('FA_CLOUD', 'A')  # Lia 28.12.: A einfarbig (B mit Farbton nur Entwurf)
+            var = os.environ.get('FA_CLOUD') or 'A'  # Lia 28.12.: A einfarbig (B mit Farbton nur Entwurf)
             if var == 'B':
                 col = PROVIDER_TINT[kind]
                 circ = Gtk.Box(halign=Gtk.Align.CENTER, width_request=50, height_request=50)
@@ -50,6 +50,8 @@
         p.body.append(grid)
         nxt = button('Weiter', 'main', lambda: self.cloud_next(self.PROVIDERS[sel['i']]), 236)
         nxt.set_sensitive(False)
+        if TEST and os.environ.get('FA_SEL'):
+            pick(1)
         p.buttons(button('Abbrechen', 'second', lambda: self.go('steps'), 236), nxt)
         self.put('assist', p)
 
