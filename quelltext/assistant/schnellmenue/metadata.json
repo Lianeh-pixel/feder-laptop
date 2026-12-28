@@ -2,6 +2,16 @@
   "uuid": "feder-schnellmenue@lianehpixel.github.io",
   "name": "Schnellmenü",
   "description": "Kacheln im Schnellmenü in Petrol, ein- und ausblenden, sortieren (Feder Assistant).",
-  "shell-version": ["49", "50", "51", "52", "53"],
-  "version": 1
+  "shell-version": [
+    "49",
+    "50",
+    "51",
+    "52",
+    "53"
+  ],
+  "version": 1,
+  "session-modes": [
+    "user",
+    "unlock-dialog"
+  ]
 }

@@ -28,7 +28,11 @@ def nice_reason(msg):
                           ('Brave', 'brave'), ('Fedora', 'fedoraproject')):
             if key in low or (len(h) >= 2 and key.startswith(h.split('.')[0][:len(key)])):
                 return f'Keine Verbindung zu {name}'
-        return 'Keine Internetverbindung'
+        if h and '.' in h:
+            return f'Keine Verbindung zu {h[4:] if h.startswith("www.") else h}'[:70]
+        if not net_ok():
+            return 'Keine Internetverbindung'
+        return 'Download nicht erreichbar'
     if 'space' in low and ('no ' in low or 'left' in low):
         return 'Kein Speicherplatz frei'
     if 'permission' in low or 'not authorized' in low:
@@ -2436,6 +2440,8 @@ def chk_schnellmenue():
     if not os.path.isdir(QS_SRC) and not TEST:
         return 'passt-nicht'
     ok = os.path.exists(os.path.join(QS_DIR, 'extension.js')) and QS_UUID in _enabled_exts()
+    if ok and QS_UUID in re.findall(r"'([^']+)'", gget('org.gnome.shell', 'disabled-extensions') or ''):
+        ok = False  # per gnome-extensions disable ausgeschaltet
     if ok and not TEST and ext_state(QS_UUID) not in (None, 'ACTIVE', 'ENABLED'):
         ok = False  # eingetragen, läuft aber nicht (z. B. per gnome-extensions disable aus)
     if ok and (read(os.path.join(QS_DIR, 'extension.js')) != read(os.path.join(QS_SRC, 'extension.js'))
@@ -2709,7 +2715,7 @@ def firefox_jobs():
             for p in ff_profiles():  # offene Tabs beim Start wiederherstellen
                 with open(os.path.join(p, 'prefs.js'), 'a', encoding='utf-8') as f:
                     f.write('user_pref("browser.sessionstore.resume_session_once", true);\n')
-            reopen(held['argv'])
+            reopen([a[:1] for a in held['argv']])  # ohne alte Start-Adressen, sonst doppelte Tabs
         return True, ''
     j = Job('user', 'Firefox wieder öffnen', again)
     j.always = True
@@ -2746,7 +2752,7 @@ def firefox_undo():
         return True, ''
 
     def again():
-        reopen(held['argv'])
+        reopen([a[:1] for a in held['argv']])
         return True, ''
     j = Job('user', 'Firefox wieder öffnen', again)
     j.always = True

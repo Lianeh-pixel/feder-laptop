@@ -969,7 +969,7 @@ class Window(Adw.ApplicationWindow):
             line = Gtk.Box(spacing=12)
             if s.id in msgs:
                 line.append(icon('cross', RASP, 18, 1.8))
-                t = label(f'{s.name}: {msgs[s.id]}', 'row-detail', wrap=True)
+                t = label(f'{s.name}: {nice_reason(msgs[s.id])}', 'row-detail', wrap=True)
             else:
                 state = s.status
                 line.append(icon('check', GREEN if state == 'ok' else MUTED, 18, 1.8))
