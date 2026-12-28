@@ -168,6 +168,14 @@ WantedBy=default.target
         def done(ok):
             self.step('cloud').check()
             save_profile()
+            if ok is True:  # erste Cloud gilt für „System“; eine andere wählt man unter Cloud › Cloud für System
+                c = cloud_choice()
+                if c is None or not c.get('dir'):
+                    cloud_choice_write({'name': name, 'dir': os.path.join(HOME, folder), 'unit': f'{rname}-mount.service'})
+                try:
+                    screens_to_cloud()
+                except Exception:
+                    pass
             q = self.assist_page('cloud', PETROL if ok is True else RASP, name,
                                  f'{name} ist eingebunden' if ok is True else 'Einbinden hat nicht geklappt',
                                  'Du findest den Ordner links in Files.' if ok is True else 'Details stehen im Protokoll.')
@@ -437,7 +445,7 @@ WantedBy=default.target
 
     # ---------- nur für Bildschirmfotos
     def test_jump(self, what):
-        if what in ('a:hintergrund', 'a:diashow', 'a:dockgroesse', 'a:passwortmanager', 'a:energie', 'a:webapps'):
+        if what in ('a:hintergrund', 'a:diashow', 'a:dockgroesse', 'a:passwortmanager', 'a:energie', 'a:webapps', 'a:cloudsystem'):
             s = self.step(what[2:]) if what != 'a:energie' else Step('energie', 'System', 'Energiesparen', 'A', '', lambda: 'ok')
             return self.start_assist(s)
         if what == 'laden':

@@ -633,6 +633,9 @@ def konfig_detail(self, s):
         return ', '.join(on) if on else 'Keine'
     if s.id == 'passwortmanager' and s.status == 'ok':
         return pm_name()
+    if s.id == 'cloudsystem':
+        c = cloud_choice()
+        return 'Keine' if c is not None and not c.get('dir') else (c or {}).get('name', '')
     if s.id == 'cloud' and s.status == 'ok':
         return ', '.join(sorted({os.path.basename(p) for r, p, u, sub in cloud_dirs() if os.path.ismount(p)}))
     if s.id == 'dockgroesse' and s.status == 'ok':
@@ -664,7 +667,7 @@ SECTIONS = {
                ('Start und Sicherheit', ['tastatur', 'startbildschirm', 'secureboot'])],
     'Anmeldung': [('Entsperren', ['finger', 'gesicht']), ('Passwörter', ['passwortmanager', 'bitwarden', 'wiederherstellung']),
                   ('Design', ['anmeldebild'])],  # Lia 28.12.: Passwortmanager unter Anmeldung
-    'Cloud': [('', ['cloud', 'verschluesseln'])],
+    'Cloud': [('', ['cloud', 'cloudsystem', 'verschluesseln'])],
 }
 
 
@@ -797,7 +800,7 @@ APP_TIPS = {
     'secureboot': 'Schutz beim Starten', 'finger': 'Mit dem Finger entsperren', 'gesicht': 'Mit dem Gesicht entsperren',
     'profilbild': 'Bild deines Kontos', 'anmeldebild': 'Feder-Logo, Mauszeiger und Uhr am Anmeldebildschirm',
     'passwortmanager': 'App für deine Passwörter', 'wiederherstellung': 'Zweiter Schlüssel für die Festplatte',
-    'cloud': 'Cloud als Ordner in Files', 'verschluesseln': 'Verschlüsselter Ordner in der Cloud einrichten',
+    'cloud': 'Cloud als Ordner in Files', 'verschluesseln': 'Verschlüsselter Ordner in der Cloud einrichten', 'cloudsystem': 'Wo „System“ liegt, für alle Apps',
 }
 
 
@@ -1430,11 +1433,77 @@ Window.a_background = a_background
 _orig_start_assist = Window.start_assist
 
 
+def a_cloud_system(self):
+    """Wahl der Cloud für „System“ (ohne Kästen wie Web-Apps B)."""
+    p = Page(self, back='home')
+    h = label('Cloud für System', 'h1', center=True)
+    h.set_margin_top(84)
+    p.body.append(h)
+    col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER, width_request=520)
+    col.set_margin_top(26)
+    ents = cloud_entries()
+    if TEST and not ents:
+        ents = [{'name': 'HiDrive', 'dir': HOME + '/HiDrive', 'unit': 'hidrive-mount.service'},
+                {'name': 'Google Drive', 'dir': HOME + '/GoogleDrive', 'unit': 'gdrive-mount.service'}]
+    cur = cloud_choice() or {}
+    group = None
+    btns = []
+    for e in ents + [None]:
+        r = Gtk.Box(spacing=14)
+        r.add_css_class('flatrow')
+        r.append(icon('p-' + {'HiDrive': 'hidrive', 'Google Drive': 'gdrive', 'OneDrive': 'onedrive', 'Dropbox': 'dropbox',
+                              'Nextcloud': 'nextcloud'}.get(e['name'], 'webdav') if e else 'monitor', TEXT2, 22))
+        sub = '' if e is None else ('' if os.path.ismount(e['dir']) or TEST else 'nicht verbunden')
+        r.append(text_rows(e['name'] if e else 'Keine, alles bleibt auf dem Laptop', sub))
+        cb = Gtk.CheckButton(valign=Gtk.Align.CENTER)
+        if group:
+            cb.set_group(group)
+        group = group or cb
+        cb.set_active((e or {}).get('dir') == cur.get('dir') if cur else False)
+        r.append(cb)
+        btns.append((cb, e))
+        col.append(r)
+    p.body.append(col)
+
+    def apply():
+        e = next((e for cb, e in btns if cb.get_active()), 'x')
+        if e == 'x' or (e or {}).get('dir') == cur.get('dir'):
+            return self.go('home')
+        old = cur.get('dir')
+        if e is None or not old or not os.path.isdir(os.path.join(old, 'System')):
+            cloud_choice_write(e)
+            self.update_home()
+            return self.go('home')
+        q = Page(self, back='home')
+        t = label('„System“ mitnehmen?', 'h1', center=True)
+        t.set_margin_top(110)
+        q.body.append(t)
+        q.body.append(label(f"Von {cur.get('name', 'der alten Cloud')} nach {e['name']}. In der alten Cloud bleibt alles.", 'sub', center=True))
+
+        def copy():
+            stp = Step('systemkopie', 'Cloud', 'System kopieren', 'A', '', lambda: 'offen', lambda: system_copy_jobs(old, e))
+            self.run_steps([stp], back='home')
+
+        def nocopy():
+            cloud_choice_write(e)
+            self.update_home()
+            self.go('home')
+        q.buttons(button('Nicht kopieren', 'second', nocopy, 236), button('Kopieren', 'main', copy, 236))
+        self.put('assist', q)
+    p.buttons(button('Abbrechen', 'second', lambda: self.go('home'), 236), button('Übernehmen', 'main', apply, 236))
+    self.put('assist', p)
+
+
+Window.a_cloud_system = a_cloud_system
+
+
 def _start_assist(self, s):
     if s.assist == 'hintergrund' or s.id == 'hintergrund':
         self.a_background()
     elif s.id == 'dockgroesse':
         self.a_dock_size()
+    elif s.id == 'cloudsystem':
+        self.a_cloud_system()
     elif s.assist == 'passwortmanager':
         self.flow_pm()
     else:

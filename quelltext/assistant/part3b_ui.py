@@ -452,6 +452,7 @@ class Window(Adw.ApplicationWindow):
                 s.check()
             if not TEST:
                 try:
+                    cloud_choice_auto()
                     screens_to_cloud()
                 except Exception:  # Cloud hängt o. Ä.: beim nächsten Mal wieder
                     pass

@@ -1904,12 +1904,104 @@ def background_jobs():
     return diashow_jobs(feder_pictures(), 900, dark=feder_pictures(True)) + [Job('user', 'Hintergrund gemerkt', mark_job)]
 
 
+# --- Gewählte Cloud für „System“ (Lia 28.12.): nur Assistant schreibt, Control/Notes/Tresor lesen
+CLOUD_JSON = os.path.join(HOME, '.config', 'feder', 'cloud.json')
+CLOUD_TYPES = {'hidrive': 'HiDrive', 'drive': 'Google Drive', 'onedrive': 'OneDrive', 'dropbox': 'Dropbox', 'webdav': 'WebDAV'}
+
+
+def cloud_choice():
+    """None = Datei fehlt; {'dir': None} = keine Cloud; sonst name/dir/unit."""
+    try:
+        d = json.load(open(CLOUD_JSON, encoding='utf-8'))
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def cloud_choice_write(entry):
+    d = {'version': 1, 'dir': None}
+    if entry:
+        d.update(entry)
+    os.makedirs(os.path.dirname(CLOUD_JSON), exist_ok=True)
+    tmp = CLOUD_JSON + '.neu'
+    with open(tmp, 'w', encoding='utf-8') as fh:
+        json.dump(d, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, CLOUD_JSON)
+
+
+def cloud_entries():
+    """Eingebundene Clouds als Einträge für cloud.json (Name aus dem rclone-Typ)."""
+    remotes = rclone_remotes()
+    out = []
+    for r, path, unit, _sub in cloud_dirs():
+        v = remotes.get(r, {})
+        name = CLOUD_TYPES.get(v.get('type', ''), os.path.basename(path))
+        if v.get('type') == 'webdav' and v.get('vendor') == 'nextcloud':
+            name = 'Nextcloud'
+        out.append({'name': name, 'dir': path, 'unit': unit})
+    return out
+
+
+def cloud_choice_auto():
+    """Beim ersten Start: genau eine eingebundene Cloud → eintragen. Sonst nichts (Apps wie bisher)."""
+    if cloud_choice() is not None:
+        return
+    ents = [e for e in cloud_entries() if os.path.ismount(e['dir'])]
+    if len(ents) == 1:
+        cloud_choice_write(ents[0])
+
+
+def system_dir():
+    c = cloud_choice()
+    if c and c.get('dir') and os.path.ismount(c['dir']):
+        return os.path.join(c['dir'], 'System')
+    return None
+
+
+def system_copy_jobs(old_dir, new_entry):
+    """„System“ in die neue Cloud kopieren: nichts überschreiben, danach vergleichen, alte Cloud bleibt.
+    Erst nach geprüfter Kopie wird cloud.json umgestellt."""
+    def work():
+        src = os.path.join(old_dir, 'System')
+        dst = os.path.join(new_entry['dir'], 'System')
+        if not os.path.ismount(new_entry['dir']):
+            return False, f"{new_entry['name']} ist nicht eingebunden"
+        files, copied = [], []
+        for root, _dirs, names in os.walk(src):
+            for n in names:
+                files.append(os.path.join(root, n))
+        for i, s in enumerate(files, 1):
+            if CANCEL[0]:
+                return False, 'Abgebrochen, die alte Cloud bleibt eingestellt'
+            d = os.path.join(dst, os.path.relpath(s, src))
+            try:
+                os.makedirs(os.path.dirname(d), exist_ok=True)
+                if not os.path.exists(d):  # Vorhandenes nie überschreiben
+                    shutil.copy2(s, d)
+                    copied.append(s)
+            except OSError as e:
+                return False, f'Kopieren hat nicht geklappt: {e.strerror}, die alte Cloud bleibt eingestellt'
+            if LINE_SINK[0]:
+                LINE_SINK[0](f'[{i}/{len(files)}] {os.path.relpath(s, src)}')
+        for root, dirs, _n in os.walk(src):  # leere Ordner mitnehmen
+            for dn in dirs:
+                os.makedirs(os.path.join(dst, os.path.relpath(os.path.join(root, dn), src)), exist_ok=True)
+        bad = [s for s in copied if not os.path.exists(os.path.join(dst, os.path.relpath(s, src)))
+               or os.path.getsize(os.path.join(dst, os.path.relpath(s, src))) != os.path.getsize(s)]
+        if bad:
+            return False, f'{len(bad)} Dateien weichen ab, die alte Cloud bleibt eingestellt'
+        cloud_choice_write(new_entry)
+        return True, f'{len(copied)} Dateien kopiert'
+    return [Job('user', 'System wird kopiert', work)]
+
+
 def screens_to_cloud():
     """Feder-Bilder in die Cloud unter System/Screens legen (Lia 28.12.), nur bei eingebundener Cloud,
     einmal je Cloud, nie überschreiben oder löschen."""
     done = set(STATE.get('screens_kopiert', []))
     changed = False
-    for _r, path, _unit, _sub in cloud_dirs():
+    c = cloud_choice()
+    for path in ([c['dir']] if c and c.get('dir') else []):
         if path in done or not os.path.ismount(path):
             continue
         target = os.path.join(path, 'System', 'Screens')
@@ -2044,6 +2136,8 @@ def build_steps():
     # Cloud
     add(Step('cloud', 'Cloud', 'Cloud einbinden', 'S', 'Verbindet deinen Cloud-Speicher und zeigt ihn als Ordner in Files. Den Anbieter wählst du selbst.',
              chk_cloud, assist='cloud'))
+    add(Step('cloudsystem', 'Cloud', 'Cloud für System', 'S', 'In welcher Cloud „System“ liegt. Control, Notes und Tresor richten sich danach.',
+             lambda: 'ok' if cloud_choice() is not None else 'offen', assist='cloudwahl'))
     add(Step('verschluesseln', 'Cloud', 'Tresor', 'S',
              'Legt in deiner Cloud einen verschlüsselten Ordner „Tresor“ an. Die zwei Passwörter bewahrst du in Bitwarden auf.',
              chk_encrypt, assist='verschluesseln'))
@@ -2133,7 +2227,7 @@ def build_steps():
 
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
 # Erledigte Schritte, die man später noch anpassen möchte: zeigen „Ändern“ statt nur einen Haken
-CHANGEABLE = {'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild',
+CHANGEABLE = {'cloudsystem', 'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild',
               'energie', 'webapps', 'dockgroesse'}
 # Was sich nicht sicher einstellen lässt (Start, Verschlüsselung), erscheint in den Einstellungen nur, wenn etwas zu tun ist
 HIDE_WHEN_OK = {'flathub', 'tastatur', 'secureboot', 'wiederherstellung', 'zuklappen'}
