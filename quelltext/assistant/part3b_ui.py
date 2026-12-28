@@ -170,6 +170,8 @@ class Window(Adw.ApplicationWindow):
         keys = Gtk.ShortcutController(scope=Gtk.ShortcutScope.GLOBAL)
         keys.add_shortcut(Gtk.Shortcut(trigger=Gtk.ShortcutTrigger.parse_string('<Control>m'),
                                        action=Gtk.CallbackAction.new(lambda *_: (self.minimize(), True)[1])))
+        keys.add_shortcut(Gtk.Shortcut(trigger=Gtk.ShortcutTrigger.parse_string('<Control>f'),
+                                       action=Gtk.CallbackAction.new(lambda *_: (self.search_focus(), True)[1])))
         self.add_controller(keys)
         self.set_content(Gtk.WindowHandle(child=overlay))
         self.connect('notify::is-active', self.on_active)
@@ -439,7 +441,7 @@ class Window(Adw.ApplicationWindow):
         return done, len(vis)
 
     def open_count(self, cat):
-        return sum(1 for s in self.visible(cat) if s.status in ('offen', 'testen'))
+        return sum(1 for s in self.visible(cat) if s.status in ('offen', 'testen') and s.id not in HIDE_IN_SETTINGS)
 
     # ---------- Prüfen
     def refresh(self):

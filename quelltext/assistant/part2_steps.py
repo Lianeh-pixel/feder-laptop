@@ -2501,7 +2501,7 @@ def build_steps():
     st.undo = ordnen_undo
     add(st)
     st = Step('pfeiltasten', 'Design', 'Pfeiltasten in der Übersicht', 'A',
-              'In der Fensterübersicht wechseln ← und → die Arbeitsfläche. Suche und Apps bleiben unverändert. Wirkt nach dem Ab- und Anmelden.',
+              'In der Fensterübersicht wechseln ← und → den Workspace. Suche und Apps bleiben unverändert. Wirkt nach dem Ab- und Anmelden.',
               chk_pfeil, pfeil_jobs)
     st.undo = pfeil_undo
     add(st)
@@ -2551,8 +2551,28 @@ def build_steps():
               chk_a11y, a11y_jobs)
     st.undo = a11y_undo
     add(st)
+    # Lia 28.12.: mehrere Schritte als eine Zeile (intern getrennt, der Schalter holt Fehlendes nach)
+    def combo(sid, name, explain, ids):
+        parts = [x for x in S if x.id in ids]
+        done = ('ok', 'passt-nicht', 'hide')
+
+        def chk():
+            return 'ok' if all(x.check() in done for x in parts) else 'offen'
+
+        def jobs():
+            return [j for x in parts if x.check() not in done for j in x.jobs()]
+        st = Step(sid, 'Design', name, 'A', explain, chk, jobs)
+        st.undo = lambda: [j for x in parts if getattr(x, 'undo', None) for j in x.undo()]
+        add(st)
+    combo('symbolschrift', 'Symbol Optimierung', 'Papirus, Feder-Symbole und Inter.', SYMBOLSCHRIFT)
+    combo('appuebersicht', 'App Übersicht Optimierung', 'Apps sortieren und weicher Hintergrund in der Übersicht.', APPUEBERSICHT)
+    combo('designopt', 'Design Optimierung', 'Just Perfection und Tiling Shell.', DESIGNOPT)
     add(Step('anmeldehintergrund', 'Anmeldung', 'Anmeldebild', 'S', 'Hintergrundbild am Anmeldebildschirm.',
              lambda: 'ok' if os.path.exists(LOGIN_BG_DCONF) or marked('anmeldehintergrund') else 'offen', assist='anmeldehintergrund'))
+    for x in S:  # Lia 28.12.: Namen, die man ohne Vorwissen versteht; alte Namen bleiben in der Suche
+        if x.id in NEW_NAMES:
+            OLD_NAMES[x.id] = x.name
+            x.name = NEW_NAMES[x.id]
     return S
 
 
@@ -2562,7 +2582,19 @@ CHANGEABLE = {'schnellmenue', 'skalierung', 'anmeldehintergrund', 'cloudsystem',
               'energie', 'webapps', 'dockgroesse'}
 # Was sich nicht sicher einstellen lässt (Start, Verschlüsselung), erscheint in den Einstellungen nur, wenn etwas zu tun ist
 HIDE_WHEN_OK = {'flathub', 'tastatur', 'secureboot', 'wiederherstellung', 'zuklappen'}
-HIDE_IN_SETTINGS = {'bitwarden'}  # steckt in der Zeile Passwortmanager (Öffnen, Entsperren)
+NEW_NAMES = {
+    'pfeiltasten': 'Workspace mit ← → wechseln', 'uebersicht': 'Hintergrund Optimierung',
+    'ordnen': 'App Sortierung', 'dock': 'Dock', 'perfection': 'Oberfläche aufräumen',
+    'tiling': 'Fenster in Bereiche einrasten', 'flathub': 'App-Quelle Flathub', 'wecken': 'Aufwachen beim Anstecken ans Dock',
+    'zuklappen': 'Zuklappen am Monitor ohne Schlafen', 'dockfarbe': 'Dock-Farbe passend zum Bild',
+    'anmeldebild': 'Logo, Zeiger und Uhr', 'anmeldehintergrund': 'Hintergrundbild', 'cloudsystem': 'Speicherort für System',
+    'tastatur': 'Deutsche Tastatur beim Start', 'chiaki': 'PS5 Remote Play',
+}
+OLD_NAMES = {}
+SYMBOLSCHRIFT = ('papirus', 'symbole', 'inter')
+DESIGNOPT = ('perfection', 'tiling')
+APPUEBERSICHT = ('ordnen', 'uebersicht')
+HIDE_IN_SETTINGS = {'bitwarden', 'papirus', 'symbole', 'inter', 'perfection', 'tiling', 'dockzahlen', 'ordnen', 'uebersicht'}  # steckt in der Zeile Passwortmanager (Öffnen, Entsperren)
 WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Apps', 'dockzahlen': 'Design', 'dockfarbe': 'Design', 'dockhide': 'Design', 'dockmulti': 'Design'}
 
 CATS = ['Anmeldung', 'Design', 'Apps', 'Cloud', 'System']
@@ -2595,5 +2627,5 @@ TEST_STATUS = {
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
-    'symbole': 'ok', 'anmeldebild': 'offen',
+    'symbole': 'ok', 'anmeldebild': 'offen', 'schnellmenue': 'ok', 'skalierung': 'ok',
     'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'startbildschirm': 'offen', 'ordnen': 'offen', 'pfeiltasten': 'offen', 'printer': 'offen', 'tiling': 'offen'}

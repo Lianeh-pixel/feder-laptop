@@ -133,6 +133,11 @@ button.colordot { background: none; box-shadow: none; padding: 4px 6px; border-r
 button.colordot:hover { background-color: rgba(255,255,255,.5); }
 button.colordot.sel .dotfill { box-shadow: 0 0 0 3px rgba(255,255,255,.95), 0 0 0 5px #17777C; }
 .dotname { font-size: 12px; color: #46575A; }
+entry.fsearch, searchbar entry, .fsearch { border-radius: 12px; min-height: 40px; background-color: rgba(255,255,255,.7); box-shadow: none; border: none; }
+.fsearch:focus-within { background-color: rgba(255,255,255,.92); box-shadow: inset 0 0 0 2px rgba(23,119,124,.45); }
+button.hitrow { background: none; box-shadow: none; border-radius: 12px; padding: 12px 18px; }
+button.hitrow:hover { background-color: rgba(23,119,124,.07); }
+.kgroup .flash, box.flash, .flash { background-color: rgba(23,119,124,.16); border-radius: 12px; transition: background-color 400ms ease-out; }
 '''
 if os.environ.get('FA_FLAT') in ('A', 'B'):
     CSS = CSS + FLAT_COMMON + (FLAT_A if os.environ['FA_FLAT'] == 'A' else FLAT_B)
@@ -333,7 +338,15 @@ def home_settings(self):
     side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=300, hexpand=False)
     side.set_hexpand(False)
     side.add_css_class('side')
-    lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=84, margin_start=26, margin_end=26)
+    self._rowmap = {}
+    lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=70, margin_start=26, margin_end=26)
+    se = Gtk.SearchEntry(placeholder_text='')
+    se.add_css_class('fsearch')
+    se.set_margin_bottom(14)
+    se.set_text(getattr(self, '_query', os.environ.get('FA_SUCHE', '') if TEST else ''))
+    se.set_key_capture_widget(self)  # direkt lostippen
+    self._search_entry = se
+    lst.append(se)
     for c in CATS:
         if not self.visible(c):
             continue
@@ -652,10 +665,18 @@ def home_settings_entwurf(self, kopf, cat, page, split, right):
     sw = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
     sw.set_child(content)
     right.append(sw)
-    split.append(right)
+    self._settings_sw = sw
+    split.append(self._search_wrap(right))
     page.body.append(split)
     split.set_vexpand(True)
     self.put('home', page)
+    if TEST and os.environ.get('FA_JUMP') and not getattr(self, '_fa_jump_done', False):
+        self._fa_jump_done = True
+        self._jump = os.environ['FA_JUMP']
+    jump = getattr(self, '_jump', None)
+    if jump:
+        self._jump = None
+        GLib.timeout_add(250, lambda: (self._flash_row(jump), False)[1])
 
 
 def konfig_detail(self, s):
@@ -703,8 +724,7 @@ WAIT_TEXT = {'tresor': 'Tresor unter Cloud', 'webapps': 'Brave', 'dockzahlen': '
 SECTIONS = {
     'Design': [('Hintergrund und Zeiger', ['hintergrund', 'diashow', 'mauszeiger']),
                  ('Dock', ['dock', 'dockgroesse', 'dockhide', 'dockmulti', 'dockfarbe', 'dockzahlen']),
-                 ('Oberfläche', ['leiste', 'schnellmenue', 'ordnen', 'pfeiltasten', 'uebersicht', 'uhr', 'papirus', 'symbole', 'inter']),
-                 ('Erweiterungen', ['perfection', 'tiling'])],
+                 ('Oberfläche', ['leiste', 'schnellmenue', 'appuebersicht', 'pfeiltasten', 'uhr', 'symbolschrift', 'designopt'])],
     'Apps': [('Allgemein', ['flathub', 'autostart', 'webapps']),
              ('Feder-Apps', ['capture', 'control', 'editor', 'faceid', 'files', 'notes', 'office', 'printer', 'tresor']),
              ('Weitere Apps', ['brave', 'claude', 'discord', 'proton', 'steam', 'chiaki'])],
@@ -721,7 +741,7 @@ STEP_GLYPH = {
     'dockfarbe': 'brush', 'dockzahlen': 'apps', 'dockgroesse': 'apps', 'leiste': 'monitor', 'uebersicht': 'search', 'uhr': 'history', 'papirus': 'star',
     'symbole': 'feather', 'ordnen': 'apps', 'pfeiltasten': 'keyboard', 'startbildschirm': 'lock', 'perfection': 'brush', 'quick': 'system', 'tiling': 'monitor',
     'flathub': 'download', 'autostart': 'power', 'webapps': 'apps', 'updates': 'download', 'energie': 'power', 'akku': 'battery',
-    'akkuprozent': 'battery', 'skalierung': 'monitor', 'barrierefreiheit': 'a11y', 'schnellmenue': 'system', 'zuklappen': 'devices', 'wecken': 'plug', 'tastatur': 'keyboard', 'secureboot': 'shield',
+    'akkuprozent': 'battery', 'skalierung': 'monitor', 'barrierefreiheit': 'a11y', 'symbolschrift': 'feather', 'designopt': 'brush', 'appuebersicht': 'apps', 'schnellmenue': 'system', 'zuklappen': 'devices', 'wecken': 'plug', 'tastatur': 'keyboard', 'secureboot': 'shield',
     'inter': 'feather', 'finger': 'finger', 'gesicht': 'face', 'profilbild': 'image', 'anmeldebild': 'lock',
     'passwortmanager': 'key', 'bitwarden': 'lock', 'wiederherstellung': 'key', 'cloud': 'cloud', 'verschluesseln': 'lock',
 }
@@ -829,18 +849,18 @@ APP_TIPS = {
     'autostart': 'Apps beim Anmelden starten', 'flathub': 'Quelle für Apps',
     # alle anderen Einstellungen (Lia 28.12.: Erklärung beim Drüberfahren überall, nur kurz)
     'hintergrund': 'Bild auf dem Schreibtisch', 'diashow': 'Hintergrundbild wechselt von selbst',
-    'mauszeiger': 'Form und Größe des Mauszeigers', 'dock': 'Apps-Leiste am unteren Rand',
+    'mauszeiger': 'Form und Größe des Mauszeigers', 'dock': 'Apps-Leiste am unteren Rand (Dash to Dock)',
     'dockgroesse': 'Größe der Symbole im Dock', 'dockhide': 'Dock erscheint erst am unteren Rand',
     'dockmulti': 'Dock auf jedem Bildschirm', 'dockfarbe': 'Dock passt sich dem Bild an',
     'dockzahlen': 'Keine Zahlen auf den Dock-Symbolen', 'leiste': 'Leiste oben erscheint erst am oberen Rand',
-    'ordnen': 'Apps sinnvoll auf Seiten verteilen', 'pfeiltasten': 'In der Übersicht mit ← und → wechseln',
+    'ordnen': 'Apps sinnvoll auf Seiten verteilen', 'pfeiltasten': 'In der Übersicht mit ← und → den Workspace wechseln',
     'uebersicht': 'Weicher, dunkler Hintergrund in der App-Übersicht', 'uhr': 'Uhr oben mit Wochentag und Sekunden',
     'papirus': 'Einheitliche App-Symbole', 'symbole': 'Neue Symbole für viele Apps',
-    'inter': 'Schrift der Oberfläche', 'perfection': 'Unnötige Teile der Oberfläche ausblenden',
-    'quick': 'Schnellmenü oben rechts aufräumen', 'tiling': 'Fenster nebeneinander anordnen',
+    'inter': 'Schrift der Oberfläche', 'perfection': 'Unnötige Teile der Oberfläche ausblenden (Just Perfection)',
+    'quick': 'Schnellmenü oben rechts aufräumen', 'tiling': 'Fenster nebeneinander anordnen (Tiling Shell)',
     'updates': 'Fedora und Apps aktualisieren', 'energie': 'Wann der Laptop schlafen geht',
     'akku': 'Akku nicht ganz voll laden, hält länger', 'akkuprozent': 'Akkustand in Prozent oben',
-    'zuklappen': 'Am Monitor zuklappen ohne Schlafen', 'schnellmenue': 'Kacheln oben rechts: Farbe, Auswahl, Reihenfolge', 'skalierung': 'Größe von Schrift und Fenstern je Bildschirm', 'barrierefreiheit': 'Vorleser, Bildschirmtastatur, große Schrift und Co. aus', 'wecken': 'Am Dock anstecken weckt den Laptop',
+    'zuklappen': 'Am Monitor zuklappen ohne Schlafen', 'appuebersicht': 'Apps sinnvoll auf Seiten verteilen, Hintergrund in der Übersicht weich und dunkler', 'designopt': 'Oberfläche aufräumen, Fenster nebeneinander einrasten', 'symbolschrift': 'App-Symbole Papirus und Feder, Schrift Inter', 'schnellmenue': 'Kacheln oben rechts: Farbe, Auswahl, Reihenfolge', 'skalierung': 'Größe von Schrift und Fenstern je Bildschirm', 'barrierefreiheit': 'Vorleser, Bildschirmtastatur, große Schrift und Co. aus', 'wecken': 'Am Dock anstecken weckt den Laptop',
     'tastatur': 'Tastatur für das Festplatten-Passwort', 'startbildschirm': 'Bild beim Festplatten-Passwort',
     'secureboot': 'Schutz beim Starten', 'finger': 'Mit dem Finger entsperren', 'gesicht': 'Mit dem Gesicht entsperren',
     'profilbild': 'Bild deines Kontos', 'anmeldebild': 'Feder-Logo, Mauszeiger und Uhr am Anmeldebildschirm',
@@ -894,6 +914,7 @@ def konfig_rows(self, cat):
         for x in sorted(group, key=lambda x: ids.index(x.id) if ids and x.id in ids else 99):
             r = self.konfig_row(x)
             if r is not None:
+                getattr(self, '_rowmap', {})[x.id] = r
                 add = add or _grouped(box)
                 add(r)
     return box
@@ -1483,7 +1504,7 @@ _orig_start_assist = Window.start_assist
 def a_cloud_system(self):
     """Wahl der Cloud für „System“ (ohne Kästen wie Web-Apps B)."""
     p = Page(self, back='home')
-    h = label('System', 'h1', center=True) if getattr(self, 'flow', None) is not None else label('Cloud für System', 'h1', center=True)
+    h = label('System', 'h1', center=True) if getattr(self, 'flow', None) is not None else label('Speicherort für System', 'h1', center=True)
     h.set_margin_top(84)
     p.body.append(h)
     col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER, width_request=520)
@@ -1578,7 +1599,7 @@ Window.a_cloud_system = a_cloud_system
 def a_login_bg(self):
     """Anmeldebild wählen: Standard, Feder-Motive (dunkle Fassung, weiße Schrift bleibt lesbar), eigenes Bild."""
     p = Page(self, back='home')
-    h = label('Anmeldebild', 'h1', center=True)
+    h = label('Hintergrundbild', 'h1', center=True)
     h.set_margin_top(84)
     p.body.append(h)
     cur = STATE.get('wahl', {}).get('anmeldebild', 'standard' if not os.path.exists(LOGIN_BG_DCONF) else '')
@@ -1877,6 +1898,142 @@ def a_quick(self):
 
 
 Window.a_quick = a_quick
+
+
+# ---------------------------------------------------------------- Suche in den Einstellungen (Lia 28.12.)
+SEARCH_WORDS = {
+    'appuebersicht': 'app sortierung apps sortieren ordnen seiten ordner hintergrund optimierung weicher unscharf blur ubersicht',
+    'designopt': 'just perfection tiling shell fenster anordnen einrasten erweiterungen oberflache aufraumen',
+    'symbolschrift': 'symbole und schrift papirus feder-symbole icons symbole inter schrift schriftart font',
+    'schnellmenue': 'kacheln wlan bluetooth nachtmodus dunkler stil flugzeugmodus nicht stören farbe oben rechts quick settings',
+    'hintergrund': 'bild hintergrundbild wallpaper desktop motiv', 'diashow': 'bilder wechseln hintergrund screens',
+    'mauszeiger': 'cursor maus zeiger größe', 'skalierung': 'größe zoom schrift groß klein auflösung monitor bildschirm prozent',
+    'barrierefreiheit': 'männchen vorlesen bildschirmtastatur große schrift kontrast lupe',
+    'dock': 'taskleiste leiste apps unten favoriten', 'dockgroesse': 'größe symbole dock', 'dockhide': 'ausblenden dock',
+    'dockmulti': 'monitor bildschirme dock', 'dockfarbe': 'farbe dock transparent', 'dockzahlen': 'zahlen badges benachrichtigungen',
+    'leiste': 'obere leiste panel oben ausblenden', 'uhr': 'zeit datum wochentag sekunden', 'inter': 'schrift schriftart font',
+    'papirus': 'icons symbole', 'symbole': 'icons app-symbole papierkorb downloads', 'ordnen': 'app-übersicht ordner sortieren',
+    'pfeiltasten': 'tastatur pfeiltasten übersicht arbeitsfläche workspace wechseln', 'uebersicht': 'unscharf blur übersicht weicher hintergrund',
+    'energie': 'akku strom bereitschaft ruhezustand bildschirm aus', 'akku': 'batterie laden 80 prozent schonen',
+    'akkuprozent': 'batterie prozent anzeige', 'zuklappen': 'deckel monitor dock', 'wecken': 'aufwecken dock anstecken',
+    'updates': 'aktualisieren dnf flatpak system', 'tastatur': 'layout deutsch start festplatte passwort',
+    'startbildschirm': 'plymouth boot festplatten-passwort', 'secureboot': 'uefi signatur',
+    'cloud': 'hidrive onedrive google drive dropbox nextcloud webdav einbinden', 'cloudsystem': 'system ordner cloud',
+    'verschluesseln': 'tresor verschlüsseln crypt geheim', 'anmeldebild': 'gdm login logo anmeldebildschirm',
+    'anmeldehintergrund': 'login hintergrund bild anmeldebildschirm', 'finger': 'fingerabdruck entsperren',
+    'gesicht': 'faceid howdy kamera entsperren', 'passwortmanager': 'bitwarden passwörter 1password keepass proton pass',
+    'bitwarden': 'passwörter biometrie', 'wiederherstellung': 'schlüssel festplatte recovery luks',
+    'webapps': 'youtube netflix crunchyroll prime video streaming google maps', 'autostart': 'anmelden starten autostart',
+    'flathub': 'flatpak quelle apps',
+}
+
+
+def _norm(t):
+    return (t or '').lower().replace('ä', 'a').replace('ö', 'o').replace('ü', 'u').replace('ß', 'ss')
+
+
+def search_hits(self, q):
+    q = _norm(q).strip()
+    if not q:
+        return []
+    hits = []
+    for cat in CATS:
+        secs = {i: t for t, ids in SECTIONS.get(cat, []) for i in ids}
+        for s in self.visible(cat):
+            if s.id in HIDE_IN_SETTINGS:
+                continue
+            name = _norm(s.name)
+            hay = ' '.join([name, _norm(OLD_NAMES.get(s.id)), _norm(APP_TIPS.get(s.id)), _norm(SEARCH_WORDS.get(s.id)), _norm(secs.get(s.id)), _norm(cat)])
+            words = q.split()
+            if all(w in hay for w in words):
+                score = 0 if name.startswith(q) else 1 if q in name else 2
+                hits.append((score, s, cat, secs.get(s.id) or ''))
+    hits.sort(key=lambda h: (h[0], CATS.index(h[2]), h[1].name))
+    return hits
+
+
+def _search_wrap(self, right):
+    """Rechte Seite: normal die Zeilen des Bereichs, bei Text im Suchfeld die Treffer aus allen Bereichen."""
+    stack = Gtk.Stack(hexpand=True, transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+    stack.add_named(right, 'normal')
+    res = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_start=50, margin_end=56)
+    stack.add_named(res, 'suche')
+    se = self._search_entry
+
+    def show(*_a):
+        q = se.get_text()
+        self._query = q
+        while (c := res.get_first_child()):
+            res.remove(c)
+        if not q.strip():
+            stack.set_visible_child_name('normal')
+            return
+        h = label('Suche', 'h1')
+        h.set_margin_top(76)
+        res.append(h)
+        hits = self.search_hits(q)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.set_margin_top(18)
+        if not hits:
+            box.append(label('Nichts gefunden', 'dim'))
+        else:
+            add = _grouped(box)
+            for _sc, s, cat, sec in hits[:30]:
+                b = Gtk.Button()
+                b.add_css_class('hitrow')
+                row = Gtk.Box(spacing=16)
+                row.append(icon(STEP_GLYPH.get(s.id, CAT_ICON.get(cat, ('system',))[0]), PETROL, 20))
+                row.append(text_rows(s.name, cat + (' · ' + sec if sec and sec != cat else '')))
+                sp = Gtk.Box(hexpand=True)
+                row.append(sp)
+                row.append(icon('chev', MUTED, 16))
+                b.set_child(row)
+                b.connect('clicked', lambda *_a, s=s, cat=cat: self.search_jump(s.id, cat))
+                add(b)
+        sw = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        sw.set_child(box)
+        res.append(sw)
+        stack.set_visible_child_name('suche')
+
+    se.connect('search-changed', show)
+    se.connect('stop-search', lambda *_a: se.set_text(''))  # Esc leert
+    se.connect('activate', lambda *_a: (lambda h: h and self.search_jump(h[0][1].id, h[0][2]))(self.search_hits(se.get_text())))
+    if se.get_text().strip():
+        GLib.idle_add(lambda: (show(), False)[1])
+    return stack
+
+
+def search_jump(self, sid, cat):
+    self._query = ''
+    self.tab = cat
+    self._jump = sid
+    self.build_home()
+
+
+def search_focus(self):
+    se = getattr(self, '_search_entry', None)
+    if se and se.get_root() is self:
+        se.grab_focus()
+
+
+def _flash_row(self, sid):
+    r = getattr(self, '_rowmap', {}).get(sid)
+    sw = getattr(self, '_settings_sw', None)
+    if not r or not sw:
+        return
+    ok, pt = r.compute_point(sw.get_child(), Graphene.Point())
+    if ok:
+        adj = sw.get_vadjustment()
+        adj.set_value(max(0, min(pt.y - 80, adj.get_upper() - adj.get_page_size())))
+    r.add_css_class('flash')
+    GLib.timeout_add(1600 if not TEST else 60000, lambda: (r.remove_css_class('flash'), False)[1])
+
+
+Window.search_hits = search_hits
+Window._search_wrap = _search_wrap
+Window.search_jump = search_jump
+Window.search_focus = search_focus
+Window._flash_row = _flash_row
 
 
 def _start_assist(self, s):
