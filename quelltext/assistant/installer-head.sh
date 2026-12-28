@@ -18,7 +18,7 @@ if [ "${1:-}" = "--entfernen" ]; then
   say "Assistant entfernen"
   rm -f "$BIN" "$APPS/$APPID.desktop" "$ICONS/$APPID.svg"
   rm -rf "$DATA" "$HOME/.local/share/gnome-background-properties/feder.xml"
-  sudo rm -f /usr/libexec/feder-assistant-helper /usr/libexec/feder-assistant-rootd /usr/share/polkit-1/actions/$APPID.policy
+  sudo rm -f /usr/libexec/feder-assistant-helper /usr/libexec/feder-assistant-rootd /usr/libexec/feder-assistant-startbildschirm /usr/share/polkit-1/actions/$APPID.policy
   echo "Entfernt. Was Assistant eingerichtet hat, bleibt so. Dein Stand liegt weiter in ~/.local/state/feder-assistant."
   exit 0
 fi
@@ -41,6 +41,7 @@ install -m644 "$WORK"/zeiger/*.tar.gz "$DATA/zeiger/"
 install -m644 "$WORK/LIZENZ-Mauszeiger.txt" "$DATA/LIZENZ-Mauszeiger.txt"
 install -m644 "$WORK/symbole.tar.gz" "$DATA/symbole.tar.gz"
 install -m755 "$WORK/dock/feder-dockfarbe.py" "$DATA/feder-dockfarbe.py"
+install -m755 "$WORK/uebersicht-ordnen.py" "$DATA/uebersicht-ordnen.py"
 # Feder-Hintergründe (hell und dunkel), auch in den GNOME-Einstellungen wählbar
 BGD="$HOME/.local/share/backgrounds/feder"
 mkdir -p "$BGD" "$HOME/.local/share/gnome-background-properties"
@@ -60,6 +61,7 @@ systemctl --user try-restart feder-dockfarbe.service 2>/dev/null || true
 say "Helfer einrichten (Passwort, Finger oder Gesicht, falls gefragt)"
 sudo install -o root -g root -m755 "$WORK/feder-assistant-helper" /usr/libexec/feder-assistant-helper
 sudo install -o root -g root -m755 "$WORK/feder-assistant-rootd" /usr/libexec/feder-assistant-rootd
+sudo install -o root -g root -m755 "$WORK/feder-startbildschirm.sh" /usr/libexec/feder-assistant-startbildschirm
 sudo install -o root -g root -m644 "$WORK/$APPID.policy" /usr/share/polkit-1/actions/$APPID.policy
 
 gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true

@@ -24,8 +24,16 @@ step() {
       # Tastatur für Festplatten-Passwort (Startbildschirm) und Anmeldung auf Deutsch
       localectl set-keymap de-nodeadkeys || return 1
       localectl set-x11-keymap de "" nodeadkeys || true
+ ;;
+    initramfs)
+      # Startdateien einmal neu bauen (Tastatur und Startbildschirm zusammen), nur für den laufenden Kernel:
+      # ältere Kernel im Startmenü bleiben wie vorher und sind ein Rückweg
       echo "Startdateien werden neu gebaut, das dauert etwa eine Minute"
-      dracut -f --regenerate-all ;;
+      dracut -f ;;
+    startbildschirm)
+      bash /usr/libexec/feder-assistant-startbildschirm --ohne-initramfs ;;
+    startbildschirm-weg)
+      bash /usr/libexec/feder-assistant-startbildschirm --entfernen --ohne-initramfs ;;
     lid-docked)
       mkdir -p /etc/systemd/logind.conf.d
       printf '[Login]\n# Feder Assistant: am Monitor bewirkt Zuklappen nichts\nHandleLidSwitchDocked=ignore\n' > /etc/systemd/logind.conf.d/50-feder-dock.conf

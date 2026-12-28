@@ -516,6 +516,10 @@ class Window(Adw.ApplicationWindow):
         for s in steps:
             for j in s.jobs():
                 jobs.append((s, j))
+        # Startdateien nur einmal neu bauen, ganz am Ende der betroffenen Schritte
+        rebuild = [k for k, (_s, j) in enumerate(jobs) if j.kind == 'root' and j.payload == ['initramfs']]
+        if len(rebuild) > 1:
+            jobs = [x for k, x in enumerate(jobs) if k not in rebuild[:-1]]
         p = Page(self)
         flow = self.flow is not None
         ring = Ring(180 if flow else 300)
@@ -808,7 +812,7 @@ class Window(Adw.ApplicationWindow):
 
         def no():
             s = self.step('tastatur')
-            s._jobs = lambda: [Job('root', 'Tastatur wird umgestellt', ['keymap-de'])]
+            s._jobs = lambda: [Job('root', 'Tastatur wird umgestellt', ['keymap-de']), Job('root', 'Startdateien werden neu gebaut', ['initramfs'])]
             self.run_steps([s], after=lambda ok: self.keyboard_done(ok))
         p.buttons(button('Ja', 'second', yes, 236), button('Nein', 'main', no, 236))
         self.put('assist', p)

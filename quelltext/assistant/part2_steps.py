@@ -597,6 +597,53 @@ def dockfarbe_undo():
     return [Job('user', 'Dock wie vorher', work)]
 
 
+
+# --- Startbildschirm „Feder“ (Plymouth, Abfrage des Festplatten-Passworts)
+STARTBILD_VERSION = '1.0.0'
+
+
+def chk_startbild():
+    if not os.path.exists('/usr/libexec/feder-assistant-startbildschirm'):
+        return 'offen'
+    code, out = run(['plymouth-set-default-theme'], 10)
+    if code != 0 or out.strip() != 'feder':
+        return 'offen'
+    return 'ok' if read('/usr/share/plymouth/themes/feder/version').strip() == STARTBILD_VERSION else 'update'
+
+
+def startbild_jobs():
+    return [Job('root', 'Startbildschirm wird eingerichtet', ['startbildschirm']),
+            Job('root', 'Startdateien werden neu gebaut', ['initramfs'])]
+
+
+def startbild_undo():
+    return [Job('root', 'Vorheriger Startbildschirm kommt zurück', ['startbildschirm-weg']),
+            Job('root', 'Startdateien werden neu gebaut', ['initramfs'])]
+
+
+# --- App-Übersicht ordnen (Freizeit, Alltag, Ordner Tools/System/Gnome)
+ORDNEN_PY = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'uebersicht-ordnen.py')
+
+
+def chk_ordnen():
+    if not os.path.exists(ORDNEN_PY):
+        return 'offen'
+    return run(['python3', ORDNEN_PY, '--pruefen'], 20)[1].strip() or 'offen'
+
+
+def ordnen_jobs():
+    def work():
+        code, out = run(['python3', ORDNEN_PY], 60)
+        return code == 0, ('' if code == 0 else out.strip()[-200:])
+    return [Job('user', 'App-Übersicht wird geordnet', work)]
+
+
+def ordnen_undo():
+    def work():
+        code, out = run(['python3', ORDNEN_PY, '--zurueck'], 60)
+        return code == 0, ('' if code == 0 else out.strip()[-200:])
+    return [Job('user', 'Alte Ordnung der App-Übersicht kommt zurück', work)]
+
 # --- Dock immer ausblenden: kommt nur, wenn die Maus an den unteren Rand geht
 DOCKHIDE_KEYS = {'intellihide': 'false', 'autohide': 'true', 'dock-fixed': 'false', 'require-pressure-to-show': 'false'}
 DOCKHIDE_STAND = os.path.join(STATE_DIR, 'dock-ausblenden-vorher.json')
@@ -1271,6 +1318,11 @@ def build_steps():
     add(Step('wiederherstellung', 'Passwortmanager', 'Wiederherstellungsschlüssel', 'S',
              'Ein zweiter, langer Schlüssel für die Festplatte, falls du das Passwort vergisst. Du bewahrst ihn in deinem Passwortmanager auf.',
              chk_recovery, assist='wiederherstellung'))
+    st = Step('startbildschirm', 'System', 'Startbildschirm', 'A',
+              'Feder-Design für die Abfrage des Festplatten-Passworts beim Start. Ältere Einträge im Startmenü behalten das alte Bild.',
+              chk_startbild, startbild_jobs)
+    st.undo = startbild_undo
+    add(st)
     add(Step('secureboot', 'System', 'Secure Boot', 'S',
              'Schützt den Start vor fremder Software. Einschalten geht nur im BIOS, Assistant prüft vorher und zeigt dir jeden Schritt.',
              chk_secureboot, assist='secureboot'))
@@ -1385,6 +1437,11 @@ def build_steps():
               chk_dockfarbe, dockfarbe_jobs)
     st.undo = dockfarbe_undo
     add(st)
+    st = Step('ordnen', 'Aussehen', 'App-Übersicht ordnen', 'A',
+              'Seite 1: Streaming und Spiele, darunter Alltags-Apps und die Ordner Tools, System und Gnome. Die alte Ordnung wird gesichert.',
+              chk_ordnen, ordnen_jobs)
+    st.undo = ordnen_undo
+    add(st)
     st = Step('uebersicht', 'Aussehen', 'Ruhige App-Übersicht', 'A',
               'Zeichnet den Hintergrund nur in der App-Übersicht stark weich und dunkelt ihn ab, damit Symbole und Schrift gut lesbar sind. Dock, obere Leiste und Desktop bleiben, wie sie sind.',
               chk_uebersicht, uebersicht_jobs)
@@ -1453,4 +1510,4 @@ TEST_STATUS = {
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen',
-    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'startbildschirm': 'offen', 'ordnen': 'offen', 'printer': 'offen', 'tiling': 'offen'}

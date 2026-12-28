@@ -8,17 +8,17 @@ PREP_GROUPS = [
     ('Design', ['hintergrund', 'mauszeiger', 'dock', 'dockhide', 'leiste', 'dockfarbe', 'uebersicht', 'dockzahlen',
                 'perfection', 'quick', 'tiling', 'uhr', 'papirus']),
     ('Energie', ['energie', 'akku', 'akkuprozent']),
-    ('System', ['updates', 'tastatur', 'inter', 'zuklappen', 'wecken']),
+    ('System', ['updates', 'tastatur', 'startbildschirm', 'inter', 'zuklappen', 'wecken']),
     ('Apps', ['flathub', 'brave', 'claude', 'discord', 'proton', 'steam', 'capture', 'control', 'editor', 'faceid',
               'files', 'notes', 'office', 'printer', 'webapps']),
-    ('Abschluss', ['autostart', 'symbole']),
+    ('Abschluss', ['autostart', 'symbole', 'ordnen']),
 ]
 PREP_IDS = [i for _, ids in PREP_GROUPS for i in ids]
 PREP_SUMMARY = {'Design': 'Hintergrund, Mauszeiger, Dock, Symbole, Erweiterungen',
                 'Energie': 'Energiesparen, Akku schonen, Akku in Prozent',
-                'System': 'Updates, Tastatur, Inter, Zuklappen, Wecken',
+                'System': 'Updates, Tastatur, Startbildschirm, Inter, Zuklappen, Wecken',
                 'Apps': 'Flathub, alle Apps und Web-Apps',
-                'Abschluss': 'Apps beim Anmelden, Feder-Symbole'}
+                'Abschluss': 'Apps beim Anmelden, Feder-Symbole, App-Übersicht ordnen'}
 PHASE_STEPS = {1: ['finger', 'gesicht'], 2: ['passwortmanager', 'bitwarden', 'wiederherstellung'], 3: ['cloud', 'verschluesseln', 'tresor'],
                4: ['secureboot']}
 PHASE_TEXT = ['Design, Energie, System, Apps', 'Finger, Gesicht', 'Passwortmanager, Wiederherstellungsschlüssel',
@@ -326,13 +326,13 @@ WAIT_TEXT = {'tresor': 'Ordner verschlüsseln', 'webapps': 'Brave', 'dockzahlen'
 SECTIONS = {
     'Aussehen': [('Hintergrund und Zeiger', ['hintergrund', 'diashow', 'mauszeiger']),
                  ('Dock', ['dock', 'dockhide', 'dockmulti', 'dockfarbe', 'dockzahlen']),
-                 ('Oberfläche', ['leiste', 'uebersicht', 'uhr', 'papirus', 'symbole']),
+                 ('Oberfläche', ['leiste', 'ordnen', 'uebersicht', 'uhr', 'papirus', 'symbole']),
                  ('Erweiterungen', ['perfection', 'quick', 'tiling'])],
     'Apps': [('Allgemein', ['flathub', 'autostart', 'webapps']),
              ('Feder-Apps', ['capture', 'control', 'editor', 'faceid', 'files', 'notes', 'office', 'printer', 'tresor']),
              ('Weitere Apps', ['brave', 'claude', 'discord', 'proton', 'steam', 'chiaki'])],
     'System': [('Updates', ['updates']), ('Energie', ['energie', 'akku', 'akkuprozent', 'zuklappen', 'wecken']),
-               ('Start und Sicherheit', ['tastatur', 'secureboot']), ('Schrift', ['inter'])],
+               ('Start und Sicherheit', ['tastatur', 'startbildschirm', 'secureboot']), ('Schrift', ['inter'])],
     'Anmeldung': [('Entsperren', ['finger', 'gesicht']), ('Aussehen', ['profilbild', 'anmeldebild'])],
     'Passwortmanager': [('', ['passwortmanager', 'bitwarden', 'wiederherstellung'])],
     'Cloud': [('', ['cloud', 'verschluesseln'])],
@@ -342,7 +342,7 @@ SECTIONS = {
 STEP_GLYPH = {
     'hintergrund': 'image', 'diashow': 'image', 'mauszeiger': 'pointer', 'dock': 'apps', 'dockhide': 'apps', 'dockmulti': 'monitor',
     'dockfarbe': 'brush', 'dockzahlen': 'apps', 'leiste': 'monitor', 'uebersicht': 'search', 'uhr': 'history', 'papirus': 'star',
-    'symbole': 'feather', 'perfection': 'brush', 'quick': 'system', 'tiling': 'monitor',
+    'symbole': 'feather', 'ordnen': 'apps', 'startbildschirm': 'lock', 'perfection': 'brush', 'quick': 'system', 'tiling': 'monitor',
     'flathub': 'download', 'autostart': 'power', 'webapps': 'apps', 'updates': 'download', 'energie': 'power', 'akku': 'battery',
     'akkuprozent': 'battery', 'zuklappen': 'devices', 'wecken': 'plug', 'tastatur': 'keyboard', 'secureboot': 'shield',
     'inter': 'feather', 'finger': 'finger', 'gesicht': 'face', 'profilbild': 'image', 'anmeldebild': 'lock',
@@ -671,7 +671,7 @@ def prep_confirm(self):
             save_state(STATE)
             kb = self.step('tastatur')
             if sel['kb'] == 'deutsch':
-                kb._jobs = lambda: [Job('root', 'Tastatur beim Start wird umgestellt', ['keymap-de'])]
+                kb._jobs = lambda: [Job('root', 'Tastatur beim Start wird umgestellt', ['keymap-de']), Job('root', 'Startdateien werden neu gebaut', ['initramfs'])]
                 kb.kind = 'A'
             else:
                 kb.check()
