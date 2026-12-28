@@ -138,6 +138,9 @@ def cursor_preview(name):
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title='Assistant', default_width=W, default_height=H)
+        if TEST and os.environ.get('FA_WINSIZE'):  # nur für Entwurfsbilder: große Fläche
+            ww, hh = (int(v) for v in os.environ['FA_WINSIZE'].split('x'))
+            self.set_default_size(ww, hh)
         global SCALE
         mons = Gdk.Display.get_default().get_monitors()
         SCALE = max([2] + [mons.get_item(i).get_scale_factor() for i in range(mons.get_n_items())])

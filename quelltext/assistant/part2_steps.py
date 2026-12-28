@@ -1535,7 +1535,84 @@ def dir_readable(path, timeout=6):
     return res.get('ok', False)
 
 
+CLEANUP_DROPIN = 'feder-aufraeumen.conf'
+
+
+def mount_connected(path):
+    """Eingehängt? Eine tote Einhängung („Socket ist nicht verbunden“) zählt als nicht verbunden. Hängt nie."""
+    try:
+        return os.path.ismount(path)
+    except OSError:
+        return False
+
+
+def cleanup_dropins():
+    """Jeder rclone-Mount-Dienst löst vor dem Start und nach dem Ende eine hängengebliebene Einhängung
+    (sonst startet rclone nach dem Abmelden nicht mehr: „directory already mounted“). Bestehende Dienste
+    bekommen dafür eine Ergänzungsdatei; vorhandene eigene Aufräum-Zeilen werden dadurch nicht verdoppelt."""
+    changed = False
+    for _r, _path, unit, _sub, raw in mount_units():
+        ufile = os.path.join(HOME, '.config/systemd/user', unit)
+        text = read(ufile)
+        if 'ExecStartPre=-/usr/bin/fusermount3 -uz' in text and 'ExecStopPost=' in text:
+            continue  # neue Dienste des Assistant haben es schon
+        pre = [l.strip() for l in text.splitlines() if l.strip().startswith('ExecStartPre=') and 'fusermount' not in l]
+        q = '"' + raw.replace('"', '') + '"'
+        body = ('# Feder Assistant: hängengebliebene Einhängung vor dem Start und nach dem Ende lösen\n[Service]\n'
+                'ExecStartPre=\n' f'ExecStartPre=-/usr/bin/fusermount3 -uz {q}\n' + ''.join(l + '\n' for l in pre) +
+                f'ExecStopPost=-/usr/bin/fusermount3 -uz {q}\n')
+        d = ufile + '.d'
+        f = os.path.join(d, CLEANUP_DROPIN)
+        if read(f) == body.strip():
+            continue
+        try:
+            os.makedirs(d, exist_ok=True)
+            with open(f, 'w') as fh:
+                fh.write(body)
+            changed = True
+        except OSError as e:
+            log(f'Aufräumen für {unit}: {e}')
+    if changed:
+        run(['systemctl', '--user', 'daemon-reload'], 30)
+    return changed
+
+
+def cloud_offline():
+    """Clouds (ohne Tresor), deren Dienst da ist, die aber nicht verbunden sind."""
+    return [(r, path, unit) for r, path, unit, _sub in cloud_dirs() if not mount_connected(path)]
+
+
+def cloud_reconnect(units=None):
+    """Neu verbinden: tote Einhängung lösen und den Dienst neu starten. Gibt (ok, Grund) zurück."""
+    bad = []
+    for r, path, unit, _sub, _raw in mount_units():
+        if units is not None and unit not in units:
+            continue
+        if r == 'tresor' and units is None:
+            continue
+        run(['fusermount3', '-uz', path], 20)
+        run(['systemctl', '--user', 'reset-failed', unit], 20)
+        run(['systemctl', '--user', 'restart', unit], 90)
+        for _i in range(15):
+            if dir_readable(path, 4):
+                break
+            time.sleep(1)
+        else:
+            bad.append(os.path.basename(path))
+    return (not bad), ('Keine Verbindung zu ' + ', '.join(bad) if bad else '')
+
+
+_CLEANUP_DONE = False
+
+
 def chk_cloud():
+    global _CLEANUP_DONE
+    if not _CLEANUP_DONE:
+        _CLEANUP_DONE = True
+        try:
+            cleanup_dropins()
+        except Exception as e:  # nie die Prüfung stören
+            log(f'Aufräumen: {e}')
     for remote, path, unit, sub in cloud_dirs():
         if dir_readable(path):
             return 'ok'
@@ -2946,7 +3023,7 @@ def build_steps():
     st.undo = lambda: symbole_jobs(True)
     add(st)
     # Lia 28.12.: ein Schalter statt der App GDM Settings (nur GDMs dconf-Einstellungen, Zurück = Originalzustand)
-    st = Step('anmeldebild', 'Anmeldung', 'Anmeldebildschirm', 'A', 'Feder-Logo, Mauszeiger wie am Schreibtisch, Uhr mit Wochentag.',
+    st = Step('anmeldebild', 'Anmeldung', 'Anmeldebildschirm', 'A', 'Mauszeiger wie am Schreibtisch, Uhr mit Wochentag.',
               lambda: 'ok' if os.path.exists(GDM_FILE) else 'offen',
               lambda: [Job('root', 'Anmeldebildschirm wird eingerichtet',
                            ['anmeldebildschirm', gget('org.gnome.desktop.interface', 'cursor-theme') or 'Adwaita',
@@ -3003,7 +3080,7 @@ NEW_NAMES = {
     'ordnen': 'App Sortierung', 'dock': 'Dock', 'perfection': 'Oberfläche aufräumen',
     'tiling': 'Fenster in Bereiche einrasten', 'flathub': 'App-Quelle Flathub', 'wecken': 'Aufwachen beim Anstecken ans Dock',
     'zuklappen': 'Zuklappen am Monitor ohne Schlafen', 'dockfarbe': 'Dock-Farbe passend zum Bild',
-    'anmeldebild': 'Logo, Zeiger und Uhr', 'anmeldehintergrund': 'Hintergrundbild', 'cloudsystem': 'Speicherort für System',
+    'anmeldebild': 'Zeiger und Uhr', 'anmeldehintergrund': 'Hintergrundbild', 'cloudsystem': 'Speicherort für System',
     'tastatur': 'Deutsche Tastatur beim Start', 'chiaki': 'PS5 Remote Play',
 }
 OLD_NAMES = {}

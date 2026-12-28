@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf, Graphene
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.1.46'
+VERSION = '1.1.47'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -400,8 +400,8 @@ def marked(key):
 
 # ---------------------------------------------------------------- Profil (nur lokal; Sichern/Laden nur auf Wunsch)
 
-def cloud_dirs():
-    """Eingebundene Clouds: Ordner, die ein rclone-Mount-Dienst des Assistant oder von früher bereitstellt."""
+def mount_units():
+    """Alle rclone-Mount-Dienste (auch Tresor): (remote, Ordner, Dienstname, Unterordner, Ordner wie in der Datei)."""
     found = []
     import shlex
     for unit in sorted(glob.glob(os.path.join(HOME, '.config/systemd/user/*-mount.service'))):
@@ -418,15 +418,20 @@ def cloud_dirs():
         if not spec:
             continue
         after = rest[rest.index(spec) + 1:]
-        path = next((w for w in after if not w.startswith('-')), None)
+        raw = next((w for w in after if not w.startswith('-')), None)
         remote, sub = spec.split(':', 1)
-        if not path or remote == 'tresor':
+        if not raw:
             continue
-        path = path.replace('%h', HOME).replace('${HOME}', HOME).replace('$HOME', HOME)
+        path = raw.replace('%h', HOME).replace('${HOME}', HOME).replace('$HOME', HOME)
         if path.startswith('~'):
             path = HOME + path[1:]
-        found.append((remote, path, os.path.basename(unit), sub.strip('/')))
+        found.append((remote, path, os.path.basename(unit), sub.strip('/'), raw))
     return found
+
+
+def cloud_dirs():
+    """Eingebundene Clouds: Ordner, die ein rclone-Mount-Dienst des Assistant oder von früher bereitstellt."""
+    return [(r, path, unit, sub) for r, path, unit, sub, _raw in mount_units() if r != 'tresor']
 
 
 def old_cloud_profile():

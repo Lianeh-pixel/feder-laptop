@@ -88,8 +88,11 @@ say "Helfer einrichten (Passwort, Finger oder Gesicht, falls gefragt)"
 sudo install -o root -g root -m755 "$WORK/feder-assistant-helper" /usr/libexec/feder-assistant-helper
 sudo install -o root -g root -m755 "$WORK/feder-assistant-rootd" /usr/libexec/feder-assistant-rootd
 sudo install -o root -g root -m755 "$WORK/feder-startbildschirm.sh" /usr/libexec/feder-assistant-startbildschirm
-sudo install -D -o root -g root -m644 "$WORK/feder-gdm-logo.png" /usr/share/feder-assistant/feder-gdm-logo.png
 sudo install -D -o root -g root -m644 -t /usr/share/feder-assistant/anmeldebild-ext "$WORK"/anmeldebild-ext/*
+# vorhandenes Anmeldebild auf den neuen Stand bringen (Bild je Monitor, ohne Feder-Logo)
+if [ -d /usr/share/gnome-shell/extensions/feder-anmeldebild@lianehpixel.github.io ] || [ -f /etc/dconf/db/gdm.d/99-feder-assistant ]; then
+  sudo /usr/libexec/feder-assistant-helper anmeldebild-auffrischen >/dev/null 2>&1 || true
+fi
 sudo install -D -o root -g root -m644 -t /usr/share/feder-assistant/firefox "$WORK"/firefox/*.xpi
 sudo install -o root -g root -m644 "$WORK/$APPID.policy" /usr/share/polkit-1/actions/$APPID.policy
 

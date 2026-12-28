@@ -464,8 +464,25 @@ def _bg_thumb(self, w, h):
     return area
 
 
-def _pic(path, w, h, sel=False, grow=False):
-    area = Gtk.DrawingArea(content_width=w, content_height=h, hexpand=grow)
+class _RatioArea(Gtk.DrawingArea):
+    """Zeichenfläche, die mit der Breite wächst und immer 16:9 bleibt."""
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+    def do_measure(self, orientation, for_size):
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            return 160, self._nat_w, -1, -1
+        w = for_size if for_size > 0 else self._nat_w
+        h = round(w * 9 / 16)
+        return h, h, -1, -1
+
+
+def _pic(path, w, h, sel=False, grow=False, ratio=False):
+    if ratio:
+        area = _RatioArea(hexpand=True, valign=Gtk.Align.START)
+        area._nat_w = w
+    else:
+        area = Gtk.DrawingArea(content_width=w, content_height=h, hexpand=grow)
     try:
         pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, max(w, 700) * 2 if grow else w * 2, -1, True)
     except GLib.Error:
@@ -502,6 +519,10 @@ def _pic(path, w, h, sel=False, grow=False):
 def _bg_gallery(self):
     """Entwurf: großes Bild links, daneben kleine Bilder (Diashow: alle Bilder, sonst die anderen Motive)."""
     BW, BH, SW, SH = 330, 186, 100, 56
+    wide = os.environ.get('FA_WIDE', '') if TEST else ''
+    if wide:  # Entwurf Vollbild: feste Größen in 16:9 passend zur Höchstbreite
+        if wide == 'b':
+            SW, SH = 176, 99
     mode = os.environ.get('FA_BG', '')
     if not mode:
         mode = 'dia' if chk_diashow() == 'ok' and diashow_local() else 'ohne'
@@ -528,7 +549,7 @@ def _bg_gallery(self):
     if mode.startswith('dia'):
         pics = (sorted(glob.glob(os.path.join(os.environ['FA_BG_DIR'], '*.jpg'))) if os.environ.get('FA_BG_DIR')
                 else diashow_local())
-        box.append(tile(_pic(pics[0], BW, BH, grow=True), open_dia))
+        box.append(tile(_pic(pics[0], BW, BH, grow=True, ratio=bool(wide)), open_dia))
         cells = pics if len(pics) <= 6 else pics[:5]
         for i, p in enumerate(cells):
             grid.attach(tile(_pic(p, SW, SH, sel=(i == 0)), open_dia), i % 2, i // 2, 1, 1)
@@ -548,7 +569,7 @@ def _bg_gallery(self):
         cur = urllib.parse.unquote(uri[7:]) if uri.startswith('file://') else ''
         if not os.path.isfile(cur) or cur.endswith('.xml'):
             cur = bg_paths(BACKGROUNDS[0][1])[0]
-        box.append(tile(_pic(cur, BW, BH, grow=True), open_bg))
+        box.append(tile(_pic(cur, BW, BH, grow=True, ratio=bool(wide)), open_bg))
         stem_of = lambda p: os.path.basename(p).rsplit('-', 1)[0]
         others = [bg_paths(stem)[1 if dark else 0] for _n, stem in BACKGROUNDS if stem != stem_of(cur)]
         for i, p in enumerate(others[:3]):
@@ -698,7 +719,18 @@ def home_settings_entwurf(self, kopf, cat, page, split, right):
     content.set_margin_bottom(30)
     self.h_sub = label('', 'sub')
     sw = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
-    sw.set_child(content)
+    wide = os.environ.get('FA_WIDE', '') if TEST else ''
+    if wide:  # Entwurf Vollbild: Inhalt mit Höchstbreite, mittig in der rechten Fläche (Kopf geht mit)
+        maxw = 820 if wide == 'a' else 1240
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        hb_ = right.get_last_child()
+        if hb_ is not None:
+            right.remove(hb_)
+            outer.append(hb_)
+        outer.append(content)
+        sw.set_child(Adw.Clamp(maximum_size=maxw, tightening_threshold=maxw, child=outer))
+    else:
+        sw.set_child(content)
     right.append(sw)
     self._settings_sw = sw
     split.append(self._search_wrap(right))
@@ -905,7 +937,7 @@ APP_TIPS = {
     'zuklappen': 'Am Monitor zuklappen ohne Schlafen', 'appuebersicht': 'Apps sinnvoll auf Seiten verteilen, Hintergrund in der Übersicht weich und dunkler', 'designopt': 'Oberfläche aufräumen, Fenster nebeneinander einrasten', 'symbolschrift': 'App-Symbole Papirus und Feder, Schrift Inter', 'schnellmenue': 'Kacheln oben rechts: Farbe, Auswahl, Reihenfolge', 'skalierung': 'Größe von Schrift und Fenstern je Bildschirm', 'barrierefreiheit': 'Vorleser, Bildschirmtastatur, große Schrift und Co. aus', 'wecken': 'Am Dock anstecken weckt den Laptop',
     'tastatur': 'Tastatur für das Festplatten-Passwort', 'startbildschirm': 'Bild beim Festplatten-Passwort',
     'secureboot': 'Schutz beim Starten', 'finger': 'Mit dem Finger entsperren', 'gesicht': 'Mit dem Gesicht entsperren',
-    'profilbild': 'Bild deines Kontos', 'anmeldebild': 'Feder-Logo, Mauszeiger und Uhr am Anmeldebildschirm',
+    'profilbild': 'Bild deines Kontos', 'anmeldebild': 'Mauszeiger und Uhr am Anmeldebildschirm',
     'passwortmanager': 'App für deine Passwörter', 'wiederherstellung': 'Zweiter Schlüssel für die Festplatte',
     'cloud': 'Cloud als Ordner in Files', 'verschluesseln': 'Verschlüsselter Ordner in der Cloud einrichten', 'cloudsystem': 'Wo „System“ liegt, für alle Apps', 'anmeldehintergrund': 'Bild hinter der Anmeldung',
 }
@@ -937,6 +969,10 @@ def konfig_rows(self, cat):
     """Karten eines Bereichs, in Abschnitte gegliedert."""
     items = self.visible(cat)
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    cols = None
+    if TEST and os.environ.get('FA_WIDE') == 'b':
+        cols = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=2, min_children_per_line=1,
+                           column_spacing=28, row_spacing=6, homogeneous=True, valign=Gtk.Align.START)
     seen = set()
     secs = SECTIONS.get(cat, [('', [])])
     for title, ids in secs + [('Weitere', None)]:
@@ -953,13 +989,29 @@ def konfig_rows(self, cat):
             h.set_margin_bottom(6)
             box.append(h)
         add = None
+        if cols is not None:  # Entwurf B: Abschnitte nebeneinander
+            sec = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=480, valign=Gtk.Align.START)
+            last = box.get_last_child()
+            if last is not None and last.has_css_class('sechead'):
+                box.remove(last)
+                last.set_margin_top(14)
+                sec.append(last)
+            cols.append(sec)
+            target = sec
+        else:
+            target = box
         for x in sorted(group, key=lambda x: ids.index(x.id) if ids and x.id in ids else 99):
             r = self.konfig_row(x)
             if r is not None:
                 getattr(self, '_rowmap', {})[x.id] = r
-                add = add or _grouped(box)
+                add = add or _grouped(target)
                 add(r)
     return box
+
+
+def reconnect_step(units):
+    return Step('neu-verbinden', 'Cloud', 'Neu verbinden', 'A', '', lambda: 'offen',
+                lambda: [Job('user', 'Wird neu verbunden', lambda: cloud_reconnect(units))])
 
 
 def konfig_row(self, s):
@@ -968,7 +1020,22 @@ def konfig_row(self, s):
     undo = getattr(s, 'undo', None)
     right = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
     detail = self.konfig_detail(s)
-    if s.id in SETUP_WINDOWS and s.status not in ('hide', 'passt-nicht'):
+    off = cloud_offline() if s.id in ('cloud', 'cloudsystem') and not TEST else []
+    if TEST and os.environ.get('FA_OFFLINE') and s.id == 'cloud':
+        off = [('hidrive', HOME + '/HiDrive', 'hidrive-mount.service')]
+    if s.id == 'cloudsystem' and off:
+        c = cloud_choice() or {}
+        off = [o for o in off if o[1] == c.get('dir')]
+    if off:
+        # tote oder getrennte Verbindung: direkt neu verbinden statt nur „nicht verbunden“
+        detail = 'Nicht verbunden: ' + ', '.join(os.path.basename(o[1]) for o in off)
+        b = Gtk.Button(label='Neu verbinden')
+        b.add_css_class('pill')
+        b.add_css_class('soft')
+        units = [o[2] for o in off]
+        b.connect('clicked', lambda *_: self.run_steps([reconnect_step(units)], back='home'))
+        right.append(b)
+    elif s.id in SETUP_WINDOWS and s.status not in ('hide', 'passt-nicht'):
         # ganze Karte öffnet das Fenster, in dem man es einrichtet
         if s.status != 'ok':
             right.append(label('Nicht eingerichtet', 'warntext'))
@@ -1617,8 +1684,20 @@ def a_cloud_system(self):
         r.add_css_class('flatrow')
         r.append(icon('p-' + {'HiDrive': 'hidrive', 'Google Drive': 'gdrive', 'OneDrive': 'onedrive', 'Dropbox': 'dropbox',
                               'Nextcloud': 'nextcloud'}.get(e['name'], 'webdav') if e else 'monitor', TEXT2, 22))
-        sub = '' if e is None else ('' if os.path.ismount(e['dir']) or TEST else 'nicht verbunden')
+        offline = e is not None and not (mount_connected(e['dir']) or TEST)
+        sub = 'nicht verbunden' if offline else ''
         r.append(text_rows(e['name'] if e else 'Keine, alles bleibt auf dem Laptop', sub))
+        if offline and e.get('unit'):
+            nb = Gtk.Button(label='Neu verbinden', valign=Gtk.Align.CENTER)
+            nb.add_css_class('pill')
+            nb.add_css_class('soft')
+
+            def again(_b, e=e):
+                _b.set_sensitive(False)
+                _b.set_label('Verbindet …')
+                self.bg(lambda: cloud_reconnect([e['unit']]), lambda res: self.a_cloud_system())
+            nb.connect('clicked', again)
+            r.append(nb)
         cb = Gtk.CheckButton(valign=Gtk.Align.CENTER)
         if group:
             cb.set_group(group)
@@ -2042,7 +2121,7 @@ SEARCH_WORDS = {
     'updates': 'aktualisieren dnf flatpak system', 'tastatur': 'layout deutsch start festplatte passwort',
     'startbildschirm': 'plymouth boot festplatten-passwort', 'secureboot': 'uefi signatur',
     'cloud': 'hidrive onedrive google drive dropbox nextcloud webdav einbinden', 'cloudsystem': 'system ordner cloud',
-    'verschluesseln': 'tresor verschlüsseln crypt geheim', 'anmeldebild': 'gdm login logo anmeldebildschirm',
+    'verschluesseln': 'tresor verschlüsseln crypt geheim', 'anmeldebild': 'gdm login logo zeiger uhr anmeldebildschirm',
     'anmeldehintergrund': 'login hintergrund bild anmeldebildschirm', 'finger': 'fingerabdruck entsperren',
     'gesicht': 'faceid howdy kamera entsperren', 'passwortmanager': 'bitwarden passwörter 1password keepass proton pass',
     'bitwarden': 'passwörter biometrie', 'wiederherstellung': 'schlüssel festplatte recovery luks',

@@ -55,7 +55,7 @@ step() {
       {
         echo '# Feder Assistant: Anmeldebildschirm (Zurück löscht diese Datei)'
         echo '[org/gnome/login-screen]'
-        echo "logo='/usr/share/feder-assistant/feder-gdm-logo.png'"
+        echo "logo=''"
         echo '[org/gnome/desktop/interface]'
         echo 'clock-show-weekday=true'
         [ -n "$th" ] && echo "cursor-theme='$th'"
@@ -73,9 +73,13 @@ step() {
       ext=/usr/share/gnome-shell/extensions/feder-anmeldebild@lianehpixel.github.io
       install -D -o root -g root -m644 "$f" /usr/share/feder-assistant/anmeldebild.jpg || return 1
       install -d -m755 "$ext" && install -o root -g root -m644 /usr/share/feder-assistant/anmeldebild-ext/* "$ext/" || return 1
+      # weichgezeichnete Fassung für die anderen Monitore (fehlt sie, bleiben diese dunkel)
+      python3 -I /usr/share/feder-assistant/anmeldebild-ext/weich.py /usr/share/feder-assistant/anmeldebild.jpg \
+        /usr/share/feder-assistant/anmeldebild-weich.jpg >/dev/null 2>&1 || rm -f /usr/share/feder-assistant/anmeldebild-weich.jpg
       mkdir -p /etc/dconf/db/gdm.d
       printf '%s\n' '# Feder Assistant: Anmeldebild (Zurück löscht diese Datei)' '[org/gnome/shell]' \
-        "enabled-extensions=['feder-anmeldebild@lianehpixel.github.io']" > /etc/dconf/db/gdm.d/98-feder-anmeldebild
+        "enabled-extensions=['feder-anmeldebild@lianehpixel.github.io']" '[org/gnome/login-screen]' "logo=''" \
+        > /etc/dconf/db/gdm.d/98-feder-anmeldebild
       dconf update ;;
     firefox-theme)
       # Firefox-Theme „Linie“ (unsigniert): geht nur mit dem Fedora-Paket, als App-weite Erweiterung
@@ -84,8 +88,26 @@ step() {
         /usr/lib64/firefox/browser/extensions/linie@lia-themes.xpi ;;
     firefox-theme-weg)
       rm -f /usr/lib64/firefox/browser/extensions/linie@lia-themes.xpi ;;
+    anmeldebild-auffrischen)
+      # beim Update: Erweiterung erneuern, weiche Fassung nachrüsten, Feder-Logo am Anmeldebildschirm entfernen
+      ext=/usr/share/gnome-shell/extensions/feder-anmeldebild@lianehpixel.github.io
+      if [ -d "$ext" ]; then
+        install -o root -g root -m644 /usr/share/feder-assistant/anmeldebild-ext/* "$ext/"
+        if [ -f /usr/share/feder-assistant/anmeldebild.jpg ] && [ ! -f /usr/share/feder-assistant/anmeldebild-weich.jpg ]; then
+          python3 -I /usr/share/feder-assistant/anmeldebild-ext/weich.py /usr/share/feder-assistant/anmeldebild.jpg \
+            /usr/share/feder-assistant/anmeldebild-weich.jpg >/dev/null 2>&1 || rm -f /usr/share/feder-assistant/anmeldebild-weich.jpg
+        fi
+      fi
+      # ganz ohne Logo unten (auch ohne „fedora“)
+      for f in /etc/dconf/db/gdm.d/99-feder-assistant /etc/dconf/db/gdm.d/98-feder-anmeldebild; do
+        [ -f "$f" ] || continue
+        sed -i '/^logo=/d; /^\[org\/gnome\/login-screen\]$/d' "$f"
+        printf '%s\n' '[org/gnome/login-screen]' "logo=''" >> "$f"
+      done
+      rm -f /usr/share/feder-assistant/feder-gdm-logo.png
+      dconf update ;;
     anmeldehintergrund-weg)
-      rm -f /etc/dconf/db/gdm.d/98-feder-anmeldebild /usr/share/feder-assistant/anmeldebild.jpg
+      rm -f /etc/dconf/db/gdm.d/98-feder-anmeldebild /usr/share/feder-assistant/anmeldebild.jpg /usr/share/feder-assistant/anmeldebild-weich.jpg
       rm -rf /usr/share/gnome-shell/extensions/feder-anmeldebild@lianehpixel.github.io
       dconf update ;;
     anmeldebildschirm-weg)

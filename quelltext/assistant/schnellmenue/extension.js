@@ -264,6 +264,13 @@ export default class FederSchnellmenue extends Extension {
         pill.connect('clicked', run(() => actions.activateSuspend()));
         this._sk.bindings.push(actions.bind_property('can-suspend', pill, 'visible', GObject.BindingFlags.SYNC_CREATE));
         row.add_child(pill);
+        // ohne einen sichtbaren Knopf (z. B. gesperrt am Rechner ohne Ausschalten/Bereitschaft) keine leere Zeile
+        const rowVis = () => {
+            row.visible = big.get_children().some(c => c.visible) || pill.visible;
+        };
+        for (const c of [...big.get_children(), pill])
+            this._sk.bindings.push({unbind: (id => () => c.disconnect(id))(c.connect('notify::visible', rowVis))});
+        rowVis();
         const items = menu._grid.get_children();
         const next = items[items.indexOf(sysItem) + 1];
         menu.insertItemBefore(row, next, 2);

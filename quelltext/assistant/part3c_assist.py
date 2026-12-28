@@ -152,9 +152,11 @@ Wants=network-online.target
 
 [Service]
 Type=notify
+ExecStartPre=-/usr/bin/fusermount3 -uz "%h/{folder}"
 ExecStartPre=/usr/bin/mkdir -p "%h/{folder}"
 ExecStart={shutil.which('rclone') or '/usr/bin/rclone'} mount "{rname}:{sub}" "%h/{folder}" --vfs-cache-mode full --vfs-cache-max-size 10G --vfs-cache-max-age 720h --vfs-refresh
 ExecStop=/usr/bin/fusermount3 -u -z "%h/{folder}"
+ExecStopPost=-/usr/bin/fusermount3 -uz "%h/{folder}"
 Restart=on-failure
 RestartSec=20
 
