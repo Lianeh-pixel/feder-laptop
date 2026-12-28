@@ -297,7 +297,9 @@ def home_settings(self):
 def konfig_detail(self, s):
     w = STATE.get('wahl', {})
     if s.id == 'mauszeiger' and s.status == 'ok':
-        return gget('org.gnome.desktop.interface', 'cursor-theme') or ''
+        size = cursor_size_now()
+        name = next((n for n, v in CURSOR_SIZES if v == size), f'{size} px')
+        return (gget('org.gnome.desktop.interface', 'cursor-theme') or '') + ' · ' + name
     if s.id == 'hintergrund' and s.status == 'ok':
         if chk_diashow() == 'ok':
             return 'Diashow'
@@ -462,7 +464,12 @@ def konfig_row(self, s):
             if w.get_active():
                 self.run_steps([s], back='home')
             else:
-                self.run_steps([Step(s.id + '-zurueck', s.cat, s.name + ' aus', 'A', s.explain, lambda: 'offen', s.undo)], back='home')
+                def undo_checked(s=s):
+                    def verify():
+                        # Schalter muss danach wirklich aus sein, sonst als Fehler zeigen
+                        return (False, 'Ist danach noch eingeschaltet.') if s.check() == 'ok' else (True, '')
+                    return s.undo() + [Job('user', 'Wird geprüft', verify)]
+                self.run_steps([Step(s.id + '-zurueck', s.cat, s.name + ' aus', 'A', s.explain, lambda: 'offen', undo_checked)], back='home')
         sw.connect('notify::active', toggled)
         right.append(sw)
     elif s.status == 'ok':

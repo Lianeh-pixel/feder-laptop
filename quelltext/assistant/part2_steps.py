@@ -639,6 +639,10 @@ def dockhide_undo():
                 run(['dconf', 'write', D2D_PATH + k, old[k]], 10)
             else:
                 run(['dconf', 'reset', D2D_PATH + k], 10)
+        if chk_dockhide() == 'ok':
+            # „vorher“ war schon ausblenden (z. B. von Hand gesetzt): auf Standard zurück, sonst bliebe der Schalter an
+            for k in DOCKHIDE_KEYS:
+                run(['dconf', 'reset', D2D_PATH + k], 10)
         try:
             os.remove(DOCKHIDE_STAND)
         except OSError:
@@ -711,6 +715,9 @@ def leiste_undo():
             if old.get(k):
                 run(['dconf', 'write', HTB_PATH + k, old[k]], 10)
             else:
+                run(['dconf', 'reset', HTB_PATH + k], 10)
+        if chk_leiste() == 'ok':
+            for k in HTB_KEYS:
                 run(['dconf', 'reset', HTB_PATH + k], 10)
         if marked('htb-von-assistant'):
             run(['gnome-extensions', 'uninstall', HTB_UUID], 20)

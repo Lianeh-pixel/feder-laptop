@@ -298,6 +298,27 @@ WantedBy=default.target
             row.append(b)
         pick(sel['t'])
         col.append(row)
+        gl = label('GRÖSSE', 'shd')
+        gl.set_margin_top(30)
+        col.append(gl)
+        srow0 = Gtk.Box(spacing=12, margin_top=8, homogeneous=True)
+        cur = cursor_size_now() if (cursor_size_user_set() and not TEST) else DEFAULT_CURSOR_SIZE
+        sel['size'] = min((v for _n, v in CURSOR_SIZES), key=lambda v: abs(v - cur))
+        size_btns = {}
+
+        def pick_size(v):
+            sel['size'] = v
+            for k, b in size_btns.items():
+                (b.add_css_class if k == v else b.remove_css_class)('sel')
+        for n, v in CURSOR_SIZES:
+            b = Gtk.Button(label=n)
+            b.add_css_class('card')
+            b.set_size_request(-1, 52)
+            b.connect('clicked', lambda _b, v=v: pick_size(v))
+            size_btns[v] = b
+            srow0.append(b)
+        pick_size(sel['size'])
+        col.append(srow0)
         find = label('NEUE FINDEN', 'shd')
         find.set_margin_top(34)
         col.append(find)
@@ -325,8 +346,11 @@ WantedBy=default.target
 
         def apply():
             theme = sel['t']
-            ok = cursor_activate(theme)
+            ok = cursor_activate(theme, size=sel['size'])
             self.step('mauszeiger').check()
+            if ok and getattr(self, 'flow', None) is None:
+                self.go('home')  # geklappt: ohne Erledigt-Seite zurück
+                return
             q = self.assist_page('pointer', PETROL if ok else RASP, 'Mauszeiger',
                                  f'„{theme}“ ist eingeschaltet' if ok else 'Einbinden hat nicht geklappt',
                                  'Manche Apps zeigen ihn erst nach einem Neustart der App.' if ok else 'Der Mauszeiger fehlt im Assistant.')

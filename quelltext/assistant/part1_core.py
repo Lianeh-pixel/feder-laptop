@@ -10,7 +10,7 @@ gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 
 APP_ID = 'io.github.lianehpixel.FederAssistant'
-VERSION = '1.1.2'
+VERSION = '1.1.3'
 HELPER = '/usr/libexec/feder-assistant-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -630,8 +630,30 @@ def cursor_installed(theme):
     return os.path.isdir(os.path.join(HOME, '.local/share/icons', theme, 'cursors'))
 
 
-def cursor_activate(theme, archive=None):
-    """Thema nach ~/.local/share/icons entpacken (falls nötig) und einschalten. Merkt den vorherigen Zeiger."""
+CURSOR_SIZES = [('Klein', 24), ('Mittel', 36), ('Groß', 48), ('Sehr groß', 60)]
+DEFAULT_CURSOR_SIZE = 48
+
+
+def cursor_size_user_set():
+    """True, wenn die Zeigergröße schon jemand gesetzt hat (Wert steht in dconf)."""
+    code, out = run(['dconf', 'read', '/org/gnome/desktop/interface/cursor-size'], 10)
+    return code == 0 and out.strip() != ''
+
+
+def cursor_size_now():
+    try:
+        return int(gget('org.gnome.desktop.interface', 'cursor-size') or 24)
+    except ValueError:
+        return 24
+
+
+def cursor_set_size(size):
+    gset('org.gnome.desktop.interface', 'cursor-size', str(int(size)))
+
+
+def cursor_activate(theme, archive=None, size=None):
+    """Thema nach ~/.local/share/icons entpacken (falls nötig) und einschalten. Merkt den vorherigen Zeiger.
+    size: gewählte Größe; ohne Angabe nur dann Standard 48, wenn noch niemand eine Größe gesetzt hat."""
     now = gget('org.gnome.desktop.interface', 'cursor-theme') or 'Adwaita'
     if now not in [c[1] for c in CURSORS]:
         os.makedirs(os.path.dirname(ZEIGER_MERK), exist_ok=True)
@@ -647,6 +669,10 @@ def cursor_activate(theme, archive=None):
     if not cursor_installed(theme):
         return False
     gset('org.gnome.desktop.interface', 'cursor-theme', f"'{theme}'")
+    if size:
+        cursor_set_size(size)
+    elif not cursor_size_user_set():
+        cursor_set_size(DEFAULT_CURSOR_SIZE)
     STATE['zeiger-fassung'] = ZEIGER_FASSUNG
     STATE.setdefault('wahl', {})['mauszeiger'] = theme
     save_state(STATE)
