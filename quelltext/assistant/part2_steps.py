@@ -322,6 +322,44 @@ LOGIN_BG_DCONF = '/etc/dconf/db/gdm.d/98-feder-anmeldebild'
 LOGIN_BG_CACHE = os.path.join(HOME, '.cache', 'feder-assistant', 'anmeldebild.jpg')
 
 
+SB_UUID = 'feder-sperrbild@lianehpixel.github.io'
+SB_SRC = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'sperrbild')
+SB_DIR = os.path.join(HOME, '.local', 'share', 'gnome-shell', 'extensions', SB_UUID)
+
+
+def sperrbild_set(on):
+    """Sperrbildschirm mit dem Anmeldebild an/aus. GNOME lädt eine neue Erweiterung erst nach dem Anmelden:
+    eingeschaltet wird sie dann durch einen einmaligen Autostart (wie das Schnellmenü)."""
+    sh = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'sperrbild-einschalten.sh')
+    auto = os.path.join(HOME, '.config', 'autostart', 'feder-sperrbild-einschalten.desktop')
+    if TEST:
+        return True, ''
+    if on:
+        if not os.path.isdir(SB_SRC):
+            return True, ''  # ältere Installation ohne Erweiterung: Anmeldebild trotzdem gesetzt
+        shutil.rmtree(SB_DIR, ignore_errors=True)
+        shutil.copytree(SB_SRC, SB_DIR)
+        if ext_state(SB_UUID) in ('ACTIVE', 'ENABLED'):
+            return True, ''
+        run(['gnome-extensions', 'enable', SB_UUID], 20)
+        if ext_state(SB_UUID) not in ('ACTIVE', 'ENABLED'):
+            os.makedirs(os.path.dirname(auto), exist_ok=True)
+            with open(sh, 'w') as f:
+                f.write(f'#!/bin/sh\nsleep 5\ngnome-extensions enable {SB_UUID}\nrm -f "{auto}"\n')
+            os.chmod(sh, 0o755)
+            with open(auto, 'w') as f:
+                f.write(f'[Desktop Entry]\nType=Application\nName=Sperrbild einschalten\nNoDisplay=true\nExec={sh}\n')
+    else:
+        run(['gnome-extensions', 'disable', SB_UUID], 20)
+        for f in (auto, sh):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+        shutil.rmtree(SB_DIR, ignore_errors=True)
+    return True, ''
+
+
 def login_bg_prepare(src, darken):
     """Bild für den Anmeldebildschirm vorbereiten: höchstens 3840 px breit, als JPEG; eigene Bilder etwas
     abgedunkelt, damit die weiße Schrift lesbar bleibt. Der Helfer kopiert nur diese Datei."""

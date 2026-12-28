@@ -971,8 +971,7 @@ def konfig_rows(self, cat):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
     cols = None
     if TEST and os.environ.get('FA_WIDE') == 'b':
-        cols = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=2, min_children_per_line=1,
-                           column_spacing=28, row_spacing=6, homogeneous=True, valign=Gtk.Align.START)
+        cols = []
     seen = set()
     secs = SECTIONS.get(cat, [('', [])])
     for title, ids in secs + [('Weitere', None)]:
@@ -1006,6 +1005,29 @@ def konfig_rows(self, cat):
                 getattr(self, '_rowmap', {})[x.id] = r
                 add = add or _grouped(target)
                 add(r)
+    if cols:
+        # zwei Spalten, jeder Abschnitt in die gerade kürzere (nach Anzahl Zeilen), Reihenfolge bleibt erhalten
+        grid = Gtk.Box(spacing=28, homogeneous=True)
+        colbox = [Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.START) for _ in range(2)]
+        load = [0, 0]
+
+        def rows_in(sec):
+            n, c = 0, sec.get_first_child()
+            while c is not None:
+                n += 1 if c.has_css_class('sechead') else 0
+                g = c.get_first_child() if c.has_css_class('kgroup') else None
+                while g is not None:
+                    n += 0 if g.has_css_class('ksep') else 2
+                    g = g.get_next_sibling()
+                c = c.get_next_sibling()
+            return n
+        for sec in cols:
+            i = 0 if load[0] <= load[1] else 1
+            colbox[i].append(sec)
+            load[i] += rows_in(sec)
+        for cb in colbox:
+            grid.append(cb)
+        box.append(grid)
     return box
 
 
@@ -1852,7 +1874,8 @@ def a_login_bg(self):
         if v == cur and v != 'eigenes':
             return self.go('home')
         if v == 'standard':
-            jobs = [Job('root', 'Anmeldebild wird zurückgestellt', ['anmeldehintergrund-weg'])]
+            jobs = [Job('root', 'Anmeldebild wird zurückgestellt', ['anmeldehintergrund-weg']),
+                    Job('user', 'Sperrbildschirm wird zurückgestellt', lambda: sperrbild_set(False))]
         else:
             src = sel['own'] if v == 'eigenes' else bg_paths(v)[1]
             if not src:
@@ -1866,7 +1889,8 @@ def a_login_bg(self):
                 except (GLib.Error, OSError) as e:
                     return False, f'Bild lässt sich nicht lesen: {e}'
             jobs = [Job('user', 'Bild wird vorbereitet', prep),
-                    Job('root', 'Anmeldebild wird gesetzt', lambda: ['anmeldehintergrund', holder['f']] if 'f' in holder else None)]
+                    Job('root', 'Anmeldebild wird gesetzt', lambda: ['anmeldehintergrund', holder['f']] if 'f' in holder else None),
+                    Job('user', 'Sperrbildschirm wird eingerichtet', lambda: sperrbild_set(True))]
 
         def remember():
             STATE.setdefault('wahl', {})['anmeldebild'] = v

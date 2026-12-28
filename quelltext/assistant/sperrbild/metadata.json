@@ -1,0 +1,8 @@
+{
+  "uuid": "feder-sperrbild@lianehpixel.github.io",
+  "name": "Sperrbild",
+  "description": "Sperrbildschirm mit dem Anmeldebild, auf jedem Monitor gleich und scharf (Feder Assistant).",
+  "shell-version": ["49", "50", "51", "52", "53"],
+  "session-modes": ["user", "unlock-dialog"],
+  "version": 1
+}

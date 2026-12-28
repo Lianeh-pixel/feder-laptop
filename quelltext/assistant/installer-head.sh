@@ -68,6 +68,18 @@ if [ -d "$QS" ]; then
   printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Schnellmenü einschalten' 'NoDisplay=true' \
     "Exec=$DATA/schnellmenue-einschalten.sh" > "$HOME/.config/autostart/feder-schnellmenue-einschalten.desktop"
 fi
+# Sperrbildschirm mit dem Anmeldebild (nur wenn ein Anmeldebild gewählt ist); eingeschaltet nach der nächsten Anmeldung
+rm -rf "$DATA/sperrbild" && cp -r "$WORK/sperrbild" "$DATA/sperrbild"
+SB="$HOME/.local/share/gnome-shell/extensions/feder-sperrbild@lianehpixel.github.io"
+if [ -f /usr/share/feder-assistant/anmeldebild.jpg ]; then
+  mkdir -p "$SB" && cp -f "$WORK"/sperrbild/* "$SB/"
+  mkdir -p "$HOME/.config/autostart"
+  printf '%s\n' '#!/bin/sh' 'sleep 5' 'gnome-extensions enable feder-sperrbild@lianehpixel.github.io' \
+    'rm -f "$HOME/.config/autostart/feder-sperrbild-einschalten.desktop"' > "$DATA/sperrbild-einschalten.sh"
+  chmod 755 "$DATA/sperrbild-einschalten.sh"
+  printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Sperrbild einschalten' 'NoDisplay=true' \
+    "Exec=$DATA/sperrbild-einschalten.sh" > "$HOME/.config/autostart/feder-sperrbild-einschalten.desktop"
+fi
 # Feder-Hintergründe (hell und dunkel), auch in den GNOME-Einstellungen wählbar
 BGD="$HOME/.local/share/backgrounds/feder"
 mkdir -p "$BGD" "$HOME/.local/share/gnome-background-properties"
