@@ -18,5 +18,7 @@ Control schaut dort jeden Abend nach und bietet neue Versionen als Update an.
 Die Installer fragen einmal nach dem Passwort (für die Teile, die Administratorrechte brauchen).
 Entfernen geht jeweils mit `--entfernen`.
 
+**Neue Datei in dist?** Danach `./versionen-aktualisieren.sh` ausführen und `dist/versionen.json` mit committen. Control liest diese Liste (ohne GitHub-API-Limit).
+
 
 Quelltext von Assistant, Printer, Capture, Editor und den mitgelieferten Mauszeigern liegt in **quelltext/** (Herkunft und Lizenz: `quelltext/mauszeiger/HERKUNFT.md`).
