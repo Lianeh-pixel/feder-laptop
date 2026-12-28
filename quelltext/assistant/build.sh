@@ -8,5 +8,5 @@ python3 -m py_compile feder-assistant
 V=$(sed -n "s/^VERSION = '\(.*\)'/\1/p" feder-assistant)
 OUT=assistant-$V-installieren.sh
 { cat installer-head.sh; tar -cz feder-assistant feder-assistant-helper io.github.lianehpixel.FederAssistant.policy \
-    io.github.lianehpixel.FederAssistant.desktop io.github.lianehpixel.FederAssistant.svg LIZENZ-Mauszeiger.txt zeiger/*.tar.gz symbole.tar.gz dock/feder-dockfarbe.py feder-assistant-rootd feder-startbildschirm.sh feder-gdm-logo.png uebersicht-ordnen.py pfeiltasten hintergruende/*.jpg | base64 -w 76; } > "$OUT"
+    io.github.lianehpixel.FederAssistant.desktop io.github.lianehpixel.FederAssistant.svg LIZENZ-Mauszeiger.txt zeiger/*.tar.gz symbole.tar.gz dock/feder-dockfarbe.py feder-assistant-rootd feder-startbildschirm.sh feder-gdm-logo.png anmeldebild-ext uebersicht-ordnen.py pfeiltasten hintergruende/*.jpg | base64 -w 76; } > "$OUT"
 echo "$OUT $(du -h "$OUT" | cut -f1)"

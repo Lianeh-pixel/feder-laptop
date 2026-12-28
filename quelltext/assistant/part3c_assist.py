@@ -445,7 +445,7 @@ WantedBy=default.target
 
     # ---------- nur für Bildschirmfotos
     def test_jump(self, what):
-        if what in ('a:hintergrund', 'a:diashow', 'a:dockgroesse', 'a:passwortmanager', 'a:energie', 'a:webapps', 'a:cloudsystem'):
+        if what in ('a:hintergrund', 'a:diashow', 'a:dockgroesse', 'a:passwortmanager', 'a:energie', 'a:webapps', 'a:cloudsystem', 'a:anmeldehintergrund'):
             s = self.step(what[2:]) if what != 'a:energie' else Step('energie', 'System', 'Energiesparen', 'A', '', lambda: 'ok')
             return self.start_assist(s)
         if what == 'laden':

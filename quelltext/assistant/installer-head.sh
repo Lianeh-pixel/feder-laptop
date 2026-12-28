@@ -73,6 +73,7 @@ sudo install -o root -g root -m755 "$WORK/feder-assistant-helper" /usr/libexec/f
 sudo install -o root -g root -m755 "$WORK/feder-assistant-rootd" /usr/libexec/feder-assistant-rootd
 sudo install -o root -g root -m755 "$WORK/feder-startbildschirm.sh" /usr/libexec/feder-assistant-startbildschirm
 sudo install -D -o root -g root -m644 "$WORK/feder-gdm-logo.png" /usr/share/feder-assistant/feder-gdm-logo.png
+sudo install -D -o root -g root -m644 -t /usr/share/feder-assistant/anmeldebild-ext "$WORK"/anmeldebild-ext/*
 sudo install -o root -g root -m644 "$WORK/$APPID.policy" /usr/share/polkit-1/actions/$APPID.policy
 
 gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true

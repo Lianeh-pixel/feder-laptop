@@ -62,6 +62,25 @@ step() {
         [ -n "$sz" ] && echo "cursor-size=$sz"
       } > /etc/dconf/db/gdm.d/99-feder-assistant
       dconf update ;;
+    anmeldehintergrund)
+      # Bild am Anmeldebildschirm: kleine Erweiterung nur für GDM (session-modes gdm), nur ein Stylesheet.
+      # Keine Systemdatei wird geändert. Rückweg auf der Textkonsole: sudo /usr/libexec/feder-assistant-helper anmeldehintergrund-weg
+      f="${2:-}"
+      case "$f" in *..*) echo "Unerlaubter Pfad"; return 2 ;; /home/*/.cache/feder-assistant/anmeldebild.jpg) ;; *) echo "Unerlaubter Pfad"; return 2 ;; esac
+      [ -f "$f" ] && [ ! -L "$f" ] || { echo "Bild fehlt"; return 2; }
+      [ "$(head -c 2 "$f" | od -An -tx1 | tr -d ' ')" = ffd8 ] || { echo "Kein JPEG"; return 2; }
+      [ "$(stat -c %s "$f")" -lt 31457280 ] || { echo "Bild zu groß"; return 2; }
+      ext=/usr/share/gnome-shell/extensions/feder-anmeldebild@lianehpixel.github.io
+      install -D -o root -g root -m644 "$f" /usr/share/feder-assistant/anmeldebild.jpg || return 1
+      install -d -m755 "$ext" && install -o root -g root -m644 /usr/share/feder-assistant/anmeldebild-ext/* "$ext/" || return 1
+      mkdir -p /etc/dconf/db/gdm.d
+      printf '%s\n' '# Feder Assistant: Anmeldebild (Zurück löscht diese Datei)' '[org/gnome/shell]' \
+        "enabled-extensions=['feder-anmeldebild@lianehpixel.github.io']" > /etc/dconf/db/gdm.d/98-feder-anmeldebild
+      dconf update ;;
+    anmeldehintergrund-weg)
+      rm -f /etc/dconf/db/gdm.d/98-feder-anmeldebild /usr/share/feder-assistant/anmeldebild.jpg
+      rm -rf /usr/share/gnome-shell/extensions/feder-anmeldebild@lianehpixel.github.io
+      dconf update ;;
     anmeldebildschirm-weg)
       rm -f /etc/dconf/db/gdm.d/99-feder-assistant
       if [ -f /var/lib/feder-assistant/gdm-zeiger ]; then

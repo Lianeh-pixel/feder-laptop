@@ -1,0 +1,6 @@
+/* Feder Assistant: Bild hinter der Anmeldung. Fehlt die Datei, bleibt die normale Farbe. */
+#lockDialogGroup {
+  background: #1d1d20 url("file:///usr/share/feder-assistant/anmeldebild.jpg");
+  background-size: cover;
+  background-position: center;
+}

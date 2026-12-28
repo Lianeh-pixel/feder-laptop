@@ -1,0 +1,8 @@
+{
+  "uuid": "feder-anmeldebild@lianehpixel.github.io",
+  "name": "Anmeldebild",
+  "description": "Hintergrundbild am Anmeldebildschirm (Feder Assistant). Nur ein Stylesheet, keine Logik.",
+  "shell-version": ["49", "50", "51", "52", "53"],
+  "session-modes": ["gdm"],
+  "version": 1
+}

@@ -267,6 +267,27 @@ def ext_disable(uuid):
 
 
 GDM_FILE = '/etc/dconf/db/gdm.d/99-feder-assistant'
+LOGIN_BG_DCONF = '/etc/dconf/db/gdm.d/98-feder-anmeldebild'
+LOGIN_BG_CACHE = os.path.join(HOME, '.cache', 'feder-assistant', 'anmeldebild.jpg')
+
+
+def login_bg_prepare(src, darken):
+    """Bild für den Anmeldebildschirm vorbereiten: höchstens 3840 px breit, als JPEG; eigene Bilder etwas
+    abgedunkelt, damit die weiße Schrift lesbar bleibt. Der Helfer kopiert nur diese Datei."""
+    pb = GdkPixbuf.Pixbuf.new_from_file(src)
+    pb = pb.apply_embedded_orientation() or pb
+    w, h = pb.get_width(), pb.get_height()
+    if w > 3840:
+        pb = pb.scale_simple(3840, int(h * 3840 / w), GdkPixbuf.InterpType.BILINEAR)
+    if pb.get_has_alpha():
+        pb = pb.composite_color_simple(pb.get_width(), pb.get_height(), GdkPixbuf.InterpType.BILINEAR, 255, 64, 0x1d1d20, 0x1d1d20)
+    if darken:
+        black = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, pb.get_width(), pb.get_height())
+        black.fill(0x000000ff)
+        black.composite(pb, 0, 0, pb.get_width(), pb.get_height(), 0, 0, 1, 1, GdkPixbuf.InterpType.NEAREST, 90)
+    os.makedirs(os.path.dirname(LOGIN_BG_CACHE), exist_ok=True)
+    pb.savev(LOGIN_BG_CACHE, 'jpeg', ['quality'], ['90'])
+    return LOGIN_BG_CACHE
 
 
 def manual_step(sid, name, explain, check=None, assist='manuell'):
@@ -2232,12 +2253,14 @@ def build_steps():
                             str(cursor_size_now() or 24)])])
     st.undo = lambda: [Job('root', 'Anmeldebildschirm wird zurückgestellt', ['anmeldebildschirm-weg'])]
     add(st)
+    add(Step('anmeldehintergrund', 'Anmeldung', 'Anmeldebild', 'S', 'Hintergrundbild am Anmeldebildschirm.',
+             lambda: 'ok' if os.path.exists(LOGIN_BG_DCONF) or marked('anmeldehintergrund') else 'offen', assist='anmeldehintergrund'))
     return S
 
 
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
 # Erledigte Schritte, die man später noch anpassen möchte: zeigen „Ändern“ statt nur einen Haken
-CHANGEABLE = {'cloudsystem', 'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild',
+CHANGEABLE = {'anmeldehintergrund', 'cloudsystem', 'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild',
               'energie', 'webapps', 'dockgroesse'}
 # Was sich nicht sicher einstellen lässt (Start, Verschlüsselung), erscheint in den Einstellungen nur, wenn etwas zu tun ist
 HIDE_WHEN_OK = {'flathub', 'tastatur', 'secureboot', 'wiederherstellung', 'zuklappen'}

@@ -128,6 +128,7 @@ button.card { background-color: rgba(255,255,255,.6); box-shadow: inset 0 0 0 1p
 button.card:hover { background-color: rgba(255,255,255,.8); }
 button.card.sel { background-color: rgba(255,255,255,.92); box-shadow: inset 0 0 0 2.5px #17777C; }
 .bgtile { background-color: rgba(255,255,255,.72); }
+.loginstd { background-color: #1d1d20; border-radius: 8px; }
 '''
 if os.environ.get('FA_FLAT') in ('A', 'B'):
     CSS = CSS + FLAT_COMMON + (FLAT_A if os.environ['FA_FLAT'] == 'A' else FLAT_B)
@@ -706,7 +707,7 @@ SECTIONS = {
     'System': [('Updates', ['updates']), ('Energie', ['energie', 'akku', 'akkuprozent', 'zuklappen', 'wecken']),
                ('Start und Sicherheit', ['tastatur', 'startbildschirm', 'secureboot'])],
     'Anmeldung': [('Entsperren', ['finger', 'gesicht']), ('Passwörter', ['passwortmanager', 'bitwarden', 'wiederherstellung']),
-                  ('Design', ['anmeldebild'])],  # Lia 28.12.: Passwortmanager unter Anmeldung
+                  ('Design', ['anmeldebild', 'anmeldehintergrund'])],  # Lia 28.12.: Passwortmanager unter Anmeldung
     'Cloud': [('', ['cloud', 'cloudsystem', 'verschluesseln'])],
 }
 
@@ -840,7 +841,7 @@ APP_TIPS = {
     'secureboot': 'Schutz beim Starten', 'finger': 'Mit dem Finger entsperren', 'gesicht': 'Mit dem Gesicht entsperren',
     'profilbild': 'Bild deines Kontos', 'anmeldebild': 'Feder-Logo, Mauszeiger und Uhr am Anmeldebildschirm',
     'passwortmanager': 'App für deine Passwörter', 'wiederherstellung': 'Zweiter Schlüssel für die Festplatte',
-    'cloud': 'Cloud als Ordner in Files', 'verschluesseln': 'Verschlüsselter Ordner in der Cloud einrichten', 'cloudsystem': 'Wo „System“ liegt, für alle Apps',
+    'cloud': 'Cloud als Ordner in Files', 'verschluesseln': 'Verschlüsselter Ordner in der Cloud einrichten', 'cloudsystem': 'Wo „System“ liegt, für alle Apps', 'anmeldehintergrund': 'Bild hinter der Anmeldung',
 }
 
 
@@ -1570,6 +1571,106 @@ def a_cloud_system(self):
 Window.a_cloud_system = a_cloud_system
 
 
+def a_login_bg(self):
+    """Anmeldebild wählen: Standard, Feder-Motive (dunkle Fassung, weiße Schrift bleibt lesbar), eigenes Bild."""
+    p = Page(self, back='home')
+    h = label('Anmeldebild', 'h1', center=True)
+    h.set_margin_top(84)
+    p.body.append(h)
+    cur = STATE.get('wahl', {}).get('anmeldebild', 'standard' if not os.path.exists(LOGIN_BG_DCONF) else '')
+    sel = {'v': cur, 'own': None}
+    flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=3, min_children_per_line=3,
+                       column_spacing=14, row_spacing=14, halign=Gtk.Align.CENTER, homogeneous=True)
+    flow.set_margin_top(26)
+    cards = []
+
+    def pick(v):
+        sel['v'] = v
+        for c, cv in cards:
+            (c.add_css_class if cv == v else c.remove_css_class)('sel')
+
+    def card(v, child, name):
+        b = Gtk.Button()
+        b.add_css_class('card')
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.append(child)
+        box.append(label(name, 'cardname', center=True))
+        b.set_child(box)
+        b.connect('clicked', lambda *_: pick(v) if v != 'eigenes' else choose())
+        cards.append((b, v))
+        flow.append(b)
+        return b
+    std = Gtk.Box(width_request=176, height_request=99)
+    std.add_css_class('loginstd')
+    card('standard', std, 'Standard')
+    for name, stem in BACKGROUNDS:
+        card(stem, _pic(bg_paths(stem)[1], 176, 99), name)
+    own_area = Gtk.Box(width_request=176, height_request=99, halign=Gtk.Align.CENTER)
+    own_area.add_css_class('bgtile')
+    oi = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True)
+    oi.append(icon('image', TEXT2, 26))
+    own_area.append(oi)
+    own_btn = card('eigenes', own_area, 'Eigenes Bild')
+
+    def choose():
+        dlg = Gtk.FileDialog(title='Bild für die Anmeldung')
+        flt = Gtk.FileFilter()
+        flt.set_name('Bilder')
+        for m in ('image/jpeg', 'image/png', 'image/webp'):
+            flt.add_mime_type(m)
+        store = Gio.ListStore.new(Gtk.FileFilter)
+        store.append(flt)
+        dlg.set_filters(store)
+
+        def done(d, res):
+            try:
+                fobj = d.open_finish(res)
+            except GLib.Error:
+                return
+            sel['own'] = fobj.get_path()
+            box = own_btn.get_child()
+            box.remove(box.get_first_child())
+            box.prepend(_pic(sel['own'], 176, 99))
+            pick('eigenes')
+        dlg.open(self, None, done)
+    pick(cur)
+    p.body.append(flow)
+
+    def apply():
+        v = sel['v']
+        if v == cur and v != 'eigenes':
+            return self.go('home')
+        if v == 'standard':
+            jobs = [Job('root', 'Anmeldebild wird zurückgestellt', ['anmeldehintergrund-weg'])]
+        else:
+            src = sel['own'] if v == 'eigenes' else bg_paths(v)[1]
+            if not src:
+                return
+            holder = {}
+
+            def prep():
+                try:
+                    holder['f'] = login_bg_prepare(src, v == 'eigenes')
+                    return True, ''
+                except (GLib.Error, OSError) as e:
+                    return False, f'Bild lässt sich nicht lesen: {e}'
+            jobs = [Job('user', 'Bild wird vorbereitet', prep),
+                    Job('root', 'Anmeldebild wird gesetzt', lambda: ['anmeldehintergrund', holder['f']] if 'f' in holder else None)]
+
+        def remember():
+            STATE.setdefault('wahl', {})['anmeldebild'] = v
+            save_state(STATE)
+            return True, ''
+        jobs.append(Job('user', 'Wahl gemerkt', remember))
+        stp = Step('anmeldebild-wahl', 'Anmeldung', 'Anmeldebild', 'A', '', lambda: 'offen', lambda: jobs)
+        self.run_steps([stp], back='home')
+    p.buttons(button('Abbrechen', 'second', lambda: self.go('home'), 236), button('Übernehmen', 'main', apply, 236))
+    self.put('assist', p)
+
+
+Window.a_login_bg = a_login_bg
+
+
 def _start_assist(self, s):
     if s.assist == 'hintergrund' or s.id == 'hintergrund':
         self.a_background()
@@ -1577,6 +1678,8 @@ def _start_assist(self, s):
         self.a_dock_size()
     elif s.id == 'cloudsystem':
         self.a_cloud_system()
+    elif s.id == 'anmeldehintergrund':
+        self.a_login_bg()
     elif s.assist == 'passwortmanager':
         self.flow_pm()
     else:
