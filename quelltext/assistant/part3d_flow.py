@@ -75,6 +75,11 @@ def open_app(cmd, step_id):
 
 
 APP_WIN = [None]
+# Karten, die direkt das Einrichtungsfenster öffnen
+SETUP_WINDOWS = {
+    'finger': lambda: settings_panel('system users', 'users'),
+    'gesicht': open_app('faceid', 'faceid'),
+}
 # Verknüpfungen oben je Bereich: eigene Apps und die passende Seite der GNOME-Einstellungen
 CAT_LINKS = {
     'Anmeldung': [('FaceID', open_app('faceid', 'faceid')), ('Fingerabdruck', lambda: settings_panel('system users', 'users')),
@@ -440,7 +445,15 @@ def konfig_row(self, s):
     undo = getattr(s, 'undo', None)
     right = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
     detail = self.konfig_detail(s)
-    if s.kind == 'A' and undo and s.status in ('ok', 'offen', 'opt'):
+    if s.id in SETUP_WINDOWS and s.status not in ('hide', 'passt-nicht'):
+        # ganze Karte öffnet das Fenster, in dem man es einrichtet
+        if s.status != 'ok':
+            right.append(label('Nicht eingerichtet', 'muted'))
+        right.append(icon('out', PETROL, 16))
+        fn = SETUP_WINDOWS[s.id]
+        detail = {'finger': 'Öffnet Einstellungen › Benutzer', 'gesicht': 'Öffnet FaceID'}[s.id]
+        act = lambda fn=fn: (setattr(self, 'recheck', True), fn())
+    elif s.kind == 'A' and undo and s.status in ('ok', 'offen', 'opt'):
         sw = Gtk.Switch(active=s.status == 'ok', valign=Gtk.Align.CENTER)
 
         def toggled(w, _p, s=s):
