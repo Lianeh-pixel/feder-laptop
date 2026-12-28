@@ -7,7 +7,6 @@ import St from 'gi://St';
 import GObject from 'gi://GObject';
 import Clutter from 'gi://Clutter';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {QuickToggle, QuickMenuToggle} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -37,23 +36,21 @@ ${q} .slider { -barlevel-active-background-color: ${c}; }
 `;
 }
 
-// Ein/Aus-Menü: Reihe mit vier runden Symbolknöpfen über Bereitschaft (Lias Wahl „B Symbolknöpfe“)
-const POWER_CSS = `.feder-pw-row { padding: 6px 4px 10px 4px; }
-.feder-pw-row:hover, .feder-pw-row:focus { background-color: transparent; }
-.feder-pw-box { spacing: 4px; }
-.feder-pw-btn { border-radius: 14px; padding: 6px 2px; min-width: 64px; }
-.feder-pw-btn:hover, .feder-pw-btn:focus { background-color: rgba(127, 127, 127, 0.14); }
-.feder-pw-btn:active { background-color: rgba(127, 127, 127, 0.24); }
-.feder-pw-circle { border-radius: 999px; width: 40px; height: 40px; background-color: rgba(127, 127, 127, 0.18); }
-.feder-pw-icon { icon-size: 18px; }
-.feder-pw-label { font-size: 0.82em; padding-top: 5px; }
+// Aufbau nach Lias Skizze (28.12.): oben Akku · Einstellungen · Neustart · Abmelden, darunter groß Sperren und
+// Ausschalten, Bereitschaft als breite Pille, dann Lautstärke (leise … laut) und Helligkeit, darunter die Kacheln.
+const SKIZZE_CSS = `.feder-sk-row { spacing: 12px; padding: 6px 0 2px 0; }
+.feder-sk-big-box { spacing: 0; }
+.feder-sk-big { border-radius: 999px; width: 76px; height: 76px; background-color: rgba(127, 127, 127, 0.16); }
+.feder-sk-big:hover, .feder-sk-big:focus { background-color: rgba(127, 127, 127, 0.26); }
+.feder-sk-big:active { background-color: rgba(127, 127, 127, 0.34); }
+.feder-sk-big StIcon { icon-size: 30px; }
+.feder-sk-pill { border-radius: 999px; min-height: 44px; background-color: rgba(127, 127, 127, 0.16); font-weight: bold; }
+.feder-sk-pill:hover, .feder-sk-pill:focus { background-color: rgba(127, 127, 127, 0.26); }
+.feder-sk-pill:active { background-color: rgba(127, 127, 127, 0.34); }
+.quick-settings .feder-sk-akku, .quick-settings .feder-sk-akku:hover, .quick-settings .feder-sk-akku:focus,
+.quick-settings .feder-sk-akku:active, .quick-settings .feder-sk-akku:checked { background-color: transparent; box-shadow: none; border: none; padding-left: 0; }
+.feder-sk-loud { padding: 0 6px 0 4px; icon-size: 16px; }
 `;
-const POWER = [   // Name, Symbol, SystemActions-Eigenschaft, Aufruf
-    ['Neustart', 'system-reboot-symbolic', 'can-restart', a => a.activateRestart()],
-    ['Aus', 'system-shutdown-symbolic', 'can-power-off', a => a.activatePowerOff()],
-    ['Sperren', 'system-lock-screen-symbolic', 'can-lock-screen', a => a.activateLockScreen()],
-    ['Abmelden', 'system-log-out-symbolic', 'can-logout', a => a.activateLogout()],
-];
 
 const LOCKED = new Set(['NMWirelessToggle', 'NMWiredToggle']);
 
@@ -146,7 +143,7 @@ export default class FederSchnellmenue extends Extension {
         if (!this._grid)
             return;
         this._themeCtx.disconnect(this._themeId);
-        this._removePower();
+        this._removeSkizze();
         this._unloadCss();
         this._grid.disconnect(this._addedId);
         this._busy = true;
@@ -195,77 +192,128 @@ export default class FederSchnellmenue extends Extension {
             return;
         GLib.mkdir_with_parents(CSS_DIR, 0o755);
         const path = GLib.build_filenamev([CSS_DIR, `schnellmenue-${color ? color.slice(1).toLowerCase() : 'std'}.css`]);
-        GLib.file_set_contents(path, POWER_CSS + (color ? cssFor(color) : ''));
+        GLib.file_set_contents(path, SKIZZE_CSS + (color ? cssFor(color) : ''));
         const file = Gio.File.new_for_path(path);
         this._css = this._cssFile = file;   // vor dem Laden setzen: das ausgelöste „changed“ erkennt dasselbe Thema
         this._theme = theme;
         theme.load_stylesheet(file);
     }
 
-    // Ein/Aus-Menü: oben eine Reihe Neustart · Aus · Sperren · Abmelden, die GNOME-Einträge dafür werden ausgeblendet.
-    // GNOME baut: Bereitschaft, Neu starten…, Ausschalten…, Trennlinie, Abmelden…, Benutzer wechseln…
-    _addPower() {
-        if (this._pwRow)
-            return;
-        const menu = Main.panel.statusArea.quickSettings?._system?._systemItem?.menu;
-        if (!menu?.addMenuItem || !menu._getMenuItems)
-            return;
-        const actions = SystemActions.getDefault();
-        const items = menu._getMenuItems();
-        const orig = items.length === 6 && items[3] instanceof PopupMenu.PopupSeparatorMenuItem
-            ? [items[1], items[2], items[4]] : [];   // Neu starten, Ausschalten, Abmelden (nur bei bekanntem Aufbau)
-        const row = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false, style_class: 'feder-pw-row'});
-        const box = new St.BoxLayout({style_class: 'feder-pw-box', x_expand: true, x_align: Clutter.ActorAlign.CENTER});
-        row.add_child(box);
-        this._pwBindings = [];
-        const btns = [];
-        for (const [name, iconName, prop, run] of POWER) {
-            const inner = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_align: Clutter.ActorAlign.CENTER});
-            const circle = new St.Bin({style_class: 'feder-pw-circle', x_align: Clutter.ActorAlign.CENTER,
-                child: new St.Icon({icon_name: iconName, style_class: 'feder-pw-icon', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER})});
-            inner.add_child(circle);
-            inner.add_child(new St.Label({text: name, style_class: 'feder-pw-label', x_align: Clutter.ActorAlign.CENTER}));
-            const b = new St.Button({style_class: 'feder-pw-btn', child: inner, can_focus: true, accessible_name: name});
-            b.connect('clicked', () => {
-                menu.close?.();
-                Main.panel.closeQuickSettings();
-                run(actions);
-            });
-            this._pwBindings.push(actions.bind_property(prop, b, 'visible', GObject.BindingFlags.SYNC_CREATE));
-            box.add_child(b);
-            btns.push(b);
-        }
-        const sync = () => {
-            row.visible = btns.some(b => b.visible);
-        };
-        btns.forEach(b => b.connect('notify::visible', sync));
-        sync();
-        menu.addMenuItem(row, 0);
-        const sep = new PopupMenu.PopupSeparatorMenuItem();
-        menu.addMenuItem(sep, 1);
-        this._pwRow = row;
-        this._pwSep = sep;
-        // GNOME-Einträge verstecken; GNOME blendet sie bei Änderungen wieder ein → gleich wieder aus
-        this._pwHidden = orig.map(it => {
-            it.visible = false;
-            return [it, it.connect('notify::visible', () => it.visible && (it.visible = false))];
-        });
+    // ---------- Aufbau nach Skizze. Alles wird beim Ausschalten zurückgestellt; bei einem Fehler bleibt GNOMEs Menü.
+    _hide(item) {   // GNOME blendet manche Einträge per Bindung wieder ein → gleich wieder aus
+        item.visible = false;
+        this._sk.hidden.push([item, item.connect('notify::visible', () => item.visible && (item.visible = false))]);
     }
 
-    _removePower() {
-        if (!this._pwRow)
+    _addSkizze() {
+        if (this._sk)
             return;
-        this._pwBindings.forEach(b => b.unbind());
+        const qs = Main.panel.statusArea.quickSettings;
+        const sysItem = qs?._system?._systemItem;
+        const box = sysItem?.child;
+        const menu = qs?.menu;
+        if (!box || !menu?.insertItemBefore)
+            return;
+        const kids = box.get_children();
+        if (kids.length !== 7)   // unbekannter Aufbau (andere GNOME-Version): nichts ändern
+            return;
+        const [, , shot, settings, , lock, shutdown] = kids;
         const actions = SystemActions.getDefault();
-        const props = ['can-restart', 'can-power-off', 'can-logout'];
-        this._pwHidden.forEach(([it, id], i) => {
+        this._sk = {hidden: [], added: [], bindings: [], icons: []};
+        const run = f => () => {
+            Main.panel.closeQuickSettings();
+            f();
+        };
+        // Zeile oben: Bildschirmfoto, Schloss und Ein/Aus weg; Neustart und Abmelden neben die Einstellungen
+        [shot, lock, shutdown].forEach(i => this._hide(i));
+        // Akku ohne Pille, nur Symbol und Zahl (Lia 28.12.)
+        sysItem.powerToggle?.add_style_class_name('feder-sk-akku');
+        this._sk.akku = sysItem.powerToggle;
+        if (this._sk.akku) {   // bündig mit den Reglern; verschiebt nur die Zeichnung, nicht den Aufbau
+            const ctx = St.ThemeContext.get_for_stage(global.stage);
+            const shift = () => this._sk?.akku && (this._sk.akku.translation_x = -11 * ctx.scale_factor);
+            this._sk.scaleId = [ctx, ctx.connect('notify::scale-factor', shift)];
+            shift();
+        }
+        let after = settings;
+        for (const [name, iconName, prop, f] of [
+            ['Neustart', 'view-refresh-symbolic', 'can-restart', () => actions.activateRestart()],
+            ['Abmelden', 'system-log-out-symbolic', 'can-logout', () => actions.activateLogout()]]) {
+            const b = new St.Button({style_class: 'icon-button', can_focus: true, accessible_name: name,
+                child: new St.Icon({icon_name: iconName})});
+            b.connect('clicked', run(f));
+            this._sk.bindings.push(actions.bind_property(prop, b, 'visible', GObject.BindingFlags.SYNC_CREATE));
+            box.insert_child_above(b, after);
+            after = b;
+            this._sk.added.push(b);
+        }
+        // Große Knöpfe und Bereitschaft als eigene Zeile über den Reglern
+        const row = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'feder-sk-row', x_expand: true});
+        const big = new St.BoxLayout({style_class: 'feder-sk-big-box', x_expand: true});
+        for (const [name, iconName, prop, f] of [
+            ['Sperren', 'system-lock-screen-symbolic', 'can-lock-screen', () => actions.activateLockScreen()],
+            ['Ausschalten', 'system-shutdown-symbolic', 'can-power-off', () => actions.activatePowerOff()]]) {
+            const b = new St.Button({style_class: 'feder-sk-big', can_focus: true, accessible_name: name,
+                child: new St.Icon({icon_name: iconName}), x_expand: true, x_align: Clutter.ActorAlign.CENTER});
+            b.connect('clicked', run(f));
+            this._sk.bindings.push(actions.bind_property(prop, b, 'visible', GObject.BindingFlags.SYNC_CREATE));
+            big.add_child(b);
+        }
+        row.add_child(big);
+        const pill = new St.Button({style_class: 'feder-sk-pill', label: 'Bereitschaft', can_focus: true, x_expand: true});
+        pill.connect('clicked', run(() => actions.activateSuspend()));
+        this._sk.bindings.push(actions.bind_property('can-suspend', pill, 'visible', GObject.BindingFlags.SYNC_CREATE));
+        row.add_child(pill);
+        const items = menu._grid.get_children();
+        const next = items[items.indexOf(sysItem) + 1];
+        menu.insertItemBefore(row, next, 2);
+        this._sk.row = row;
+        // Lautstärke: links stumm, rechts laut; der rechte Knopf öffnet bei mehreren Ausgängen die Auswahl
+        const vol = qs._volumeOutput?.quickSettingsItems?.[0];
+        if (vol?._menuButton && vol._icon) {
+            const setMute = () => vol._icon.icon_name !== 'audio-volume-muted-symbolic' && (vol._icon.icon_name = 'audio-volume-muted-symbolic');
+            this._sk.volIcon = [vol._icon, vol._icon.icon_name, vol._icon.connect('notify::icon-name', setMute)];
+            setMute();
+            const mb = vol._menuButton;
+            this._sk.menuIcon = [mb, mb.child];
+            mb.child = new St.Icon({icon_name: 'audio-volume-high-symbolic'});
+            const loud = new St.Icon({icon_name: 'audio-volume-high-symbolic', style_class: 'feder-sk-loud', y_align: Clutter.ActorAlign.CENTER});
+            mb.get_parent().add_child(loud);
+            this._sk.bindings.push(mb.bind_property('visible', loud, 'visible', GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.INVERT_BOOLEAN));
+            this._sk.added.push(loud);
+        }
+    }
+
+    _removeSkizze() {
+        if (!this._sk)
+            return;
+        const sk = this._sk;
+        this._sk = null;
+        sk.bindings.forEach(b => b.unbind());
+        sk.hidden.forEach(([it, id]) => {
             it.disconnect(id);
-            it.visible = actions[props[i].replace(/-(.)/g, (_m, c) => c.toUpperCase())] ?? true;
+            it.visible = true;   // GNOME-Bindungen setzen bei der nächsten Änderung wieder richtig
         });
-        this._pwRow.destroy();
-        this._pwSep.destroy();
-        this._pwRow = this._pwSep = null;
-        this._pwHidden = this._pwBindings = [];
+        const actions = SystemActions.getDefault();
+        sk.hidden.forEach(([it]) => {
+            if (it.constructor.name === 'LockItem')
+                it.visible = actions.canLockScreen;
+        });
+        if (sk.scaleId)
+            sk.scaleId[0].disconnect(sk.scaleId[1]);
+        if (sk.akku) {
+            sk.akku.remove_style_class_name('feder-sk-akku');
+            sk.akku.translation_x = 0;
+        }
+        sk.added.forEach(a => a.destroy());
+        sk.row?.destroy();
+        if (sk.volIcon) {
+            const [ic, name, id] = sk.volIcon;
+            ic.disconnect(id);
+            ic.icon_name = name;
+            const [mb, child] = sk.menuIcon;
+            mb.child = child;
+        }
     }
 
     _toggles() {
@@ -311,9 +359,10 @@ export default class FederSchnellmenue extends Extension {
             toggles.forEach(t => !this._orig.includes(t) && this._orig.push(t));
         const conf = readConf();
         try {
-            this._addPower();
+            this._addSkizze();
         } catch (e) {
-            logError(e, 'feder-schnellmenue: Ein/Aus');
+            logError(e, 'feder-schnellmenue: Skizze');
+            this._removeSkizze();
         }
         try {
             this._setColor(conf.color);
