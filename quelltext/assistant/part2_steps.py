@@ -118,7 +118,22 @@ def lia_theme_active():
     return (gget('org.gnome.desktop.interface', 'icon-theme') or '') == LIA_THEME and os.path.exists(LIA_THEME_INDEX)
 
 
+def theme_name_fix():
+    """Sichtbarer Name des Symbolthemas ohne persönlichen Namen (Ordnername bleibt, damit nichts bricht)."""
+    try:
+        lines = open(LIA_THEME_INDEX, encoding='utf-8').read().splitlines()
+    except OSError:
+        return
+    new = ['Name=Feder Symbole' if l.startswith('Name=') else 'Comment=App-Symbole' if l.startswith('Comment=') else l for l in lines]
+    if new != lines:
+        try:
+            open(LIA_THEME_INDEX, 'w', encoding='utf-8').write('\n'.join(new) + '\n')
+        except OSError:
+            pass
+
+
 def chk_symbole():
+    theme_name_fix()
     if not (lia_theme_active() and os.path.exists(os.path.join(SYMBOLE_STAND, 'installiert.json'))):
         return 'offen'
     try:
