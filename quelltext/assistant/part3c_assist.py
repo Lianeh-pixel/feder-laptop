@@ -27,7 +27,19 @@
             b.add_css_class('card')
             b.set_size_request(200, 118)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
-            box.append(icon('cloud', PETROL if connected else '#7A8B8B', 30))
+            kind = {'hidrive': 'hidrive', 'gdrive': 'gdrive', 'onedrive': 'onedrive', 'dropbox': 'dropbox',
+                    'nextcloud': 'nextcloud'}.get(rname, 'webdav')
+            var = os.environ.get('FA_CLOUD', 'A')  # Lia 28.12.: A einfarbig (B mit Farbton nur Entwurf)
+            if var == 'B':
+                col = PROVIDER_TINT[kind]
+                circ = Gtk.Box(halign=Gtk.Align.CENTER, width_request=50, height_request=50)
+                circ.add_css_class('tint-' + kind)
+                ib = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True)
+                ib.append(icon('p-' + kind, col, 28))
+                circ.append(ib)
+                box.append(circ)
+            else:
+                box.append(icon('p-' + kind if var == 'A' else 'cloud', PETROL if connected else '#7A8B8B', 30))
             box.append(label(name, 'cardname', center=True))
             if connected:
                 box.append(label('Verbunden', 'cardsub', center=True))

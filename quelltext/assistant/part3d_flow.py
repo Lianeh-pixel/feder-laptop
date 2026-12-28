@@ -50,6 +50,14 @@ button.linkchip { background-color: rgba(255,255,255,.62); color: #17777C; borde
 button.linkchip:hover { background-color: rgba(255,255,255,.9); }
 .hero { background-color: rgba(255,255,255,.78); border-radius: 16px; padding: 18px 22px; }
 .heroicon { background-color: rgba(23,119,124,.08); border-radius: 999px; }
+.hintcard { background-color: #FFFFFF; color: #1F2B2D; border-radius: 12px; padding: 8px 14px; font-size: 14px; font-weight: 500;
+  box-shadow: 0 6px 22px rgba(31,43,45,.16), 0 1px 3px rgba(31,43,45,.10); }
+.tint-hidrive { background-color: rgba(176,125,26,.13); border-radius: 999px; }
+.tint-gdrive { background-color: rgba(35,145,106,.13); border-radius: 999px; }
+.tint-onedrive { background-color: rgba(46,111,176,.12); border-radius: 999px; }
+.tint-dropbox { background-color: rgba(52,92,170,.12); border-radius: 999px; }
+.tint-nextcloud { background-color: rgba(27,140,145,.13); border-radius: 999px; }
+.tint-webdav { background-color: rgba(122,139,139,.14); border-radius: 999px; }
 .heroname { font-size: 22px; font-weight: 650; }
 .sechead { font-size: 15px; font-weight: 650; color: #1F2B2D; }
 .kcard { background-color: rgba(255,255,255,.72); border-radius: 12px; padding: 10px 18px; min-height: 52px; }
@@ -724,22 +732,15 @@ def konfig_row(self, s):
     inner.append(right)
     inner.add_css_class('kcard')
     tip = APP_TIPS.get(s.id)
-    if tip:
-        # auf Zeile und jedem Bedienelement, damit der Hinweis überall erscheint (auch über „Öffnen“)
-        inner.set_tooltip_text(tip)
-        c = right.get_first_child()
-        while c is not None:
-            c.set_tooltip_text(tip)
-            c = c.get_next_sibling()
+    w = inner
     if act:
-        b = Gtk.Button()
-        b.add_css_class('kcardbtn')
-        b.set_child(inner)
-        if tip:
-            b.set_tooltip_text(tip)
-        b.connect('clicked', lambda *_: act())
-        return b
-    return inner
+        w = Gtk.Button()
+        w.add_css_class('kcardbtn')
+        w.set_child(inner)
+        w.connect('clicked', lambda *_: act())
+    if tip:
+        hover_hint(w, tip)
+    return w
 
 
 for _f in (prep_open, prep_done, home_welcome, home_settings, _bg_thumb, link_rows, home_settings_entwurf, konfig_detail, konfig_row, konfig_rows, konfig_hero):

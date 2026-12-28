@@ -102,7 +102,16 @@ GLYPHS = {
     'battery': '<rect x="3" y="7.5" width="16" height="9" rx="2"/><path d="M21 11v2"/>',
     'trash': '<path d="M5 7h14M10 7V5h4v2M7 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h5.4a1.5 1.5 0 0 0 1.5-1.4L17 7M10.5 11v6M13.5 11v6"/>',
     'finger': '<path d="M7 18c.7-2 1-4 1-6a4 4 0 0 1 8 0c0 2.4-.4 4.7-1.2 6.8M11 19.5c.7-2.3 1-4.7 1-7.5"/><path d="M5.5 9a7 7 0 0 1 13 0"/>',
+    # Cloud-Anbieter als Linien, angelehnt an die Form der Logos
+    'p-hidrive': '<rect x="8.3" y="8.3" width="7.4" height="7.4" rx="1.6"/><path d="M12.5 4h5.5a2 2 0 0 1 2 2v5.5M11.5 20H6a2 2 0 0 1-2-2v-5.5"/>',
+    'p-gdrive': '<path d="M8.6 4h6.8l6.1 10.5-3.4 5.5H5.9l-3.4-5.5z"/><path d="M8.6 4l6.3 10.5h6.6M15.4 4L9 14.5M2.5 14.5h12.4L18.1 20"/>',
+    'p-onedrive': '<path d="M5.8 15.2A3.6 3.6 0 0 1 6.6 8a5.4 5.4 0 0 1 9.6-1.6"/><path d="M9.6 19.5h9.2a3.4 3.4 0 0 0 .4-6.8 5 5 0 0 0-9.4-.6 3.7 3.7 0 0 0-.2 7.4z"/>',
+    'p-dropbox': '<path d="M7.5 3.8L12 6.8 7.5 9.8 3 6.8zM16.5 3.8L21 6.8l-4.5 3-4.5-3zM7.5 9.8l4.5 3-4.5 3-4.5-3zM16.5 9.8l4.5 3-4.5 3-4.5-3zM8.2 17.6l3.8 2.6 3.8-2.6-3.8-2.5z"/>',
+    'p-nextcloud': '<circle cx="12" cy="12" r="3.8"/><circle cx="4.6" cy="12" r="2.1"/><circle cx="19.4" cy="12" r="2.1"/>',
+    'p-webdav': '<circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="3.7" ry="8.5"/><path d="M3.5 12h17M5 7.5h14M5 16.5h14"/>',
 }
+PROVIDER_TINT = {'hidrive': '#B07D1A', 'gdrive': '#23916A', 'onedrive': '#2E6FB0', 'dropbox': '#345CAA',
+                 'nextcloud': '#1B8C91', 'webdav': '#6A7B7B'}
 WIDTH = {'check': 2, 'cross': 2, 'back': 2, 'close': 1.8, 'minimize': 1.8, 'chev': 1.8, 'out': 1.8}
 PROBLEM_GLYPH = {'hidrive': 'cloud', 'camera': 'camera', 'monitors': 'monitor', 'power': 'battery', 'finger': 'finger'}
 
@@ -125,6 +134,77 @@ def icon(name, color, size, width=None):
     img.set_pixel_size(size)
     img.set_valign(Gtk.Align.CENTER)
     return img
+
+
+_hint = {'card': None}
+
+
+def hover_hint(widget, text, delay=150):
+    """Eigener Hinweis beim Drüberfahren: nach 150 ms sanft eingeblendet, helle Karte unter dem Zeilentitel.
+    Liegt in einer Ebene über dem Fenster, die keine Klicks annimmt."""
+    st = {'t': 0}
+
+    def hide():
+        card = _hint['card']
+        if card is not None:
+            p = card.get_parent()
+            if p is not None:
+                p.remove(card)
+            _hint['card'] = None
+
+    def show():
+        st['t'] = 0
+        win = widget.get_root()
+        layer = getattr(win, 'hint_layer', None)
+        if layer is None or not widget.get_mapped():
+            return False
+        hide()
+        card = Gtk.Label(label=text, can_target=False)
+        card.add_css_class('hintcard')
+        h = widget.get_height()
+        ok, pt = widget.compute_point(layer, Graphene.Point().init(54, h - 6))
+        if not ok:
+            return False
+        _m, nat, *_r = card.measure(Gtk.Orientation.VERTICAL, -1)
+        y = pt.y
+        if y + nat > layer.get_height() - 8:  # unten kein Platz: über die Zeile
+            ok2, top = widget.compute_point(layer, Graphene.Point().init(54, 6))
+            y = top.y - nat
+        card.set_opacity(0)
+        layer.put(card, pt.x, y)
+        _hint['card'] = card
+        t0 = {'v': None}
+
+        def tick(w, clock):
+            now = clock.get_frame_time()
+            if t0['v'] is None:
+                t0['v'] = now
+            a = min(1.0, (now - t0['v']) / 140000)
+            w.set_opacity(a)
+            return a < 1.0
+        card.add_tick_callback(tick)
+        return False
+
+    def enter(*_a):
+        if st['t']:
+            GLib.source_remove(st['t'])
+        # von Zeile zu Zeile direkt wechseln, ohne erneutes Warten
+        st['t'] = GLib.timeout_add(30 if _hint['card'] is not None else delay, show)
+
+    def leave(*_a):
+        if st['t']:
+            GLib.source_remove(st['t'])
+            st['t'] = 0
+        GLib.timeout_add(60, lambda: (hide() if _hint['card'] is not None and not any_hover() else None, False)[1])
+
+    def any_hover():
+        return _hint.get('over') is not None
+
+    m = Gtk.EventControllerMotion()
+    m.connect('enter', lambda *_a: (_hint.__setitem__('over', widget), enter()))
+    m.connect('leave', lambda *_a: (_hint.__setitem__('over', None) if _hint.get('over') is widget else None, leave()))
+    widget.add_controller(m)
+    widget.connect('unmap', lambda *_a: hide())
 
 
 def label(text, css=None, xalign=0.0, wrap=False, center=False):

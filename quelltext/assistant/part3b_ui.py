@@ -165,6 +165,8 @@ class Window(Adw.ApplicationWindow):
         self.winbtns.append(mini)
         self.winbtns.append(close)
         overlay.add_overlay(self.winbtns)
+        self.hint_layer = Gtk.Fixed(can_target=False)  # Hinweise beim Drüberfahren
+        overlay.add_overlay(self.hint_layer)
         keys = Gtk.ShortcutController(scope=Gtk.ShortcutScope.GLOBAL)
         keys.add_shortcut(Gtk.Shortcut(trigger=Gtk.ShortcutTrigger.parse_string('<Control>m'),
                                        action=Gtk.CallbackAction.new(lambda *_: (self.minimize(), True)[1])))
