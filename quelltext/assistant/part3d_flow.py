@@ -6,9 +6,9 @@ PHASES = [('Preparation', PETROL), ('Authentication', GREEN), ('Credentials', OC
           ('Secure Boot', RASP)]
 PREP_GROUPS = [
     ('Design', ['hintergrund', 'mauszeiger', 'dock', 'dockhide', 'leiste', 'dockfarbe', 'uebersicht', 'pfeiltasten', 'dockzahlen',
-                'perfection', 'quick', 'tiling', 'uhr', 'papirus']),
+                'perfection', 'tiling', 'uhr', 'papirus', 'schnellmenue']),
     ('Energie', ['energie', 'akku', 'akkuprozent']),
-    ('System', ['updates', 'tastatur', 'startbildschirm', 'inter', 'zuklappen', 'wecken']),
+    ('System', ['updates', 'tastatur', 'startbildschirm', 'inter', 'skalierung', 'barrierefreiheit', 'zuklappen', 'wecken']),
     ('Apps', ['flathub', 'brave', 'claude', 'discord', 'proton', 'steam', 'capture', 'control', 'editor', 'faceid',
               'files', 'notes', 'office', 'printer', 'webapps']),
     ('Abschluss', ['autostart', 'symbole', 'ordnen']),
@@ -16,7 +16,7 @@ PREP_GROUPS = [
 PREP_IDS = [i for _, ids in PREP_GROUPS for i in ids]
 PREP_SUMMARY = {'Design': 'Hintergrund, Mauszeiger, Dock, Symbole, Erweiterungen',
                 'Energie': 'Energiesparen, Akku schonen, Akku in Prozent',
-                'System': 'Updates, Tastatur, Startbildschirm, Inter, Zuklappen, Wecken',
+                'System': 'Updates, Tastatur, Startbildschirm, Inter, Anzeige, Zuklappen, Wecken',
                 'Apps': 'Flathub, alle Apps und Web-Apps',
                 'Abschluss': 'Apps beim Anmelden, Feder-Symbole, App-Übersicht ordnen'}
 PHASE_STEPS = {1: ['finger', 'gesicht'], 2: ['passwortmanager', 'bitwarden', 'wiederherstellung'], 3: ['cloud', 'cloudsystem', 'verschluesseln', 'tresor'],
@@ -129,6 +129,10 @@ button.card:hover { background-color: rgba(255,255,255,.8); }
 button.card.sel { background-color: rgba(255,255,255,.92); box-shadow: inset 0 0 0 2.5px #17777C; }
 .bgtile { background-color: rgba(255,255,255,.72); }
 .loginstd { background-color: #1d1d20; border-radius: 8px; }
+button.colordot { background: none; box-shadow: none; padding: 4px 6px; border-radius: 12px; }
+button.colordot:hover { background-color: rgba(255,255,255,.5); }
+button.colordot.sel .dotfill { box-shadow: 0 0 0 3px rgba(255,255,255,.95), 0 0 0 5px #17777C; }
+.dotname { font-size: 12px; color: #46575A; }
 '''
 if os.environ.get('FA_FLAT') in ('A', 'B'):
     CSS = CSS + FLAT_COMMON + (FLAT_A if os.environ['FA_FLAT'] == 'A' else FLAT_B)
@@ -699,12 +703,12 @@ WAIT_TEXT = {'tresor': 'Tresor unter Cloud', 'webapps': 'Brave', 'dockzahlen': '
 SECTIONS = {
     'Design': [('Hintergrund und Zeiger', ['hintergrund', 'diashow', 'mauszeiger']),
                  ('Dock', ['dock', 'dockgroesse', 'dockhide', 'dockmulti', 'dockfarbe', 'dockzahlen']),
-                 ('Oberfläche', ['leiste', 'ordnen', 'pfeiltasten', 'uebersicht', 'uhr', 'papirus', 'symbole', 'inter']),
-                 ('Erweiterungen', ['perfection', 'quick', 'tiling'])],
+                 ('Oberfläche', ['leiste', 'schnellmenue', 'ordnen', 'pfeiltasten', 'uebersicht', 'uhr', 'papirus', 'symbole', 'inter']),
+                 ('Erweiterungen', ['perfection', 'tiling'])],
     'Apps': [('Allgemein', ['flathub', 'autostart', 'webapps']),
              ('Feder-Apps', ['capture', 'control', 'editor', 'faceid', 'files', 'notes', 'office', 'printer', 'tresor']),
              ('Weitere Apps', ['brave', 'claude', 'discord', 'proton', 'steam', 'chiaki'])],
-    'System': [('Updates', ['updates']), ('Energie', ['energie', 'akku', 'akkuprozent', 'zuklappen', 'wecken']),
+    'System': [('Updates', ['updates']), ('Anzeige', ['skalierung', 'barrierefreiheit']), ('Energie', ['energie', 'akku', 'akkuprozent', 'zuklappen', 'wecken']),
                ('Start und Sicherheit', ['tastatur', 'startbildschirm', 'secureboot'])],
     'Anmeldung': [('Entsperren', ['finger', 'gesicht']), ('Passwörter', ['passwortmanager', 'bitwarden', 'wiederherstellung']),
                   ('Design', ['anmeldebild', 'anmeldehintergrund'])],  # Lia 28.12.: Passwortmanager unter Anmeldung
@@ -717,7 +721,7 @@ STEP_GLYPH = {
     'dockfarbe': 'brush', 'dockzahlen': 'apps', 'dockgroesse': 'apps', 'leiste': 'monitor', 'uebersicht': 'search', 'uhr': 'history', 'papirus': 'star',
     'symbole': 'feather', 'ordnen': 'apps', 'pfeiltasten': 'keyboard', 'startbildschirm': 'lock', 'perfection': 'brush', 'quick': 'system', 'tiling': 'monitor',
     'flathub': 'download', 'autostart': 'power', 'webapps': 'apps', 'updates': 'download', 'energie': 'power', 'akku': 'battery',
-    'akkuprozent': 'battery', 'zuklappen': 'devices', 'wecken': 'plug', 'tastatur': 'keyboard', 'secureboot': 'shield',
+    'akkuprozent': 'battery', 'skalierung': 'monitor', 'barrierefreiheit': 'a11y', 'schnellmenue': 'system', 'zuklappen': 'devices', 'wecken': 'plug', 'tastatur': 'keyboard', 'secureboot': 'shield',
     'inter': 'feather', 'finger': 'finger', 'gesicht': 'face', 'profilbild': 'image', 'anmeldebild': 'lock',
     'passwortmanager': 'key', 'bitwarden': 'lock', 'wiederherstellung': 'key', 'cloud': 'cloud', 'verschluesseln': 'lock',
 }
@@ -836,7 +840,7 @@ APP_TIPS = {
     'quick': 'Schnellmenü oben rechts aufräumen', 'tiling': 'Fenster nebeneinander anordnen',
     'updates': 'Fedora und Apps aktualisieren', 'energie': 'Wann der Laptop schlafen geht',
     'akku': 'Akku nicht ganz voll laden, hält länger', 'akkuprozent': 'Akkustand in Prozent oben',
-    'zuklappen': 'Am Monitor zuklappen ohne Schlafen', 'wecken': 'Am Dock anstecken weckt den Laptop',
+    'zuklappen': 'Am Monitor zuklappen ohne Schlafen', 'schnellmenue': 'Kacheln oben rechts: Farbe, Auswahl, Reihenfolge', 'skalierung': 'Größe von Schrift und Fenstern je Bildschirm', 'barrierefreiheit': 'Vorleser, Bildschirmtastatur, große Schrift und Co. aus', 'wecken': 'Am Dock anstecken weckt den Laptop',
     'tastatur': 'Tastatur für das Festplatten-Passwort', 'startbildschirm': 'Bild beim Festplatten-Passwort',
     'secureboot': 'Schutz beim Starten', 'finger': 'Mit dem Finger entsperren', 'gesicht': 'Mit dem Gesicht entsperren',
     'profilbild': 'Bild deines Kontos', 'anmeldebild': 'Feder-Logo, Mauszeiger und Uhr am Anmeldebildschirm',
@@ -1671,6 +1675,210 @@ def a_login_bg(self):
 Window.a_login_bg = a_login_bg
 
 
+def a_scale(self):
+    """Skalierung je Bildschirm. Nur Stufen, die GNOME für die Auflösung anbietet; GNOME fragt danach selbst nach."""
+    p = Page(self, back='home')
+    h = label('Skalierung', 'h1', center=True)
+    h.set_margin_top(84)
+    p.body.append(h)
+    st = disp_state() if not TEST else {
+        'mons': {'eDP-1': {'conn': 'eDP-1', 'name': 'Laptop', 'builtin': True, 'scales': [1.0, 1.25, 1.3333333, 1.5, 1.75, 2.0]},
+                 'DP-2': {'conn': 'DP-2', 'name': 'Philips 27"', 'builtin': False, 'scales': [1.0, 1.25, 1.5, 1.75, 2.0]}},
+        'lms': [{'conns': ['eDP-1'], 'scale': 1.3333333}, {'conns': ['DP-2'], 'scale': 1.0}]}
+    if not st or not st['lms']:
+        p.body.append(label('Keine Bildschirme gefunden', 'dim', center=True))
+        p.buttons(button('Zurück', 'second', lambda: self.go('home'), 236))
+        return self.put('assist', p)
+    wahl = {}
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22, halign=Gtk.Align.CENTER)
+    box.set_margin_top(30)
+    for lm in st['lms']:
+        m = st['mons'][lm['conns'][0]]
+        wahl[m['conn']] = lm['scale']
+        row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        row.append(label('Laptop' if m['builtin'] else m['name'], 'sechead'))
+        chips = Gtk.Box(spacing=8)
+        btns = []
+
+        def pick(conn, sc, mine):
+            wahl[conn] = sc
+            for b, v in mine:
+                (b.add_css_class if abs(v - sc) < 0.01 else b.remove_css_class)('sel')
+        for sc in m['scales']:
+            b = Gtk.Button(label=f'{round(sc * 100)} %')
+            b.add_css_class('card')
+            b.set_size_request(84, 40)
+            btns.append((b, sc))
+            b.connect('clicked', lambda _b, c=m['conn'], v=sc, mine=btns: pick(c, v, mine))
+            chips.append(b)
+        pick(m['conn'], lm['scale'], btns)
+        row.append(chips)
+        box.append(row)
+    p.body.append(box)
+
+    def apply():
+        def work():
+            ok, msg = disp_apply(dict(wahl))
+            if ok:
+                mark('skalierung')
+            return ok, msg
+        stp = Step('skalierung-wahl', 'System', 'Skalierung', 'A', '', lambda: 'offen',
+                   lambda: [Job('user', 'Skalierung wird gesetzt', work)])
+        self.run_steps([stp], back='home')
+    p.buttons(button('Abbrechen', 'second', lambda: self.go('home'), 236), button('Übernehmen', 'main', apply, 236))
+    self.put('assist', p)
+
+
+Window.a_scale = a_scale
+
+
+def a_quick(self):
+    """Schnellmenü: Kacheln, die GNOME auf diesem Gerät zeigt, mit Schalter; Reihenfolge per Ziehen am Griff."""
+    p = Page(self, back='home')
+    h = label('Schnellmenü', 'h1', center=True)
+    h.set_margin_top(84)
+    p.body.append(h)
+    found = qs_found()
+    conf = qs_conf()
+    if not found:
+        p.body.append(label('Nach dem nächsten Anmelden stehen hier deine Kacheln.', 'dim', center=True))
+        p.buttons(button('Zurück', 'second', lambda: self.go('home'), 236))
+        return self.put('assist', p)
+    pos = {k: i for i, k in enumerate(conf['order'])}
+    items = sorted(found, key=lambda x: pos.get(x['id'], 1000 + found.index(x)))
+    hidden = set(conf['hidden']) - QS_LOCKED
+    if TEST:
+        hidden = {'KeyboardBrightnessToggle', 'RfkillToggle', 'BackgroundAppsToggle'}
+    farbe = {'v': conf['color']}
+    fbox = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER)
+    fbox.set_margin_top(20)
+    dots = []
+
+    def pickc(v):
+        farbe['v'] = v
+        for b, bv in dots:
+            (b.add_css_class if bv == v else b.remove_css_class)('sel')
+    for name, hexv in QS_COLORS:
+        b = Gtk.Button(tooltip_text=name)
+        b.add_css_class('colordot')
+        inner = Gtk.Box(width_request=30, height_request=30, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        inner.add_css_class('dotfill')
+        prov = Gtk.CssProvider()
+        bg = hexv or 'linear-gradient(135deg, #3584E4, #9A9996)'
+        prov.load_from_data(f'box {{ background: {bg}; border-radius: 99px; }}'.encode())
+        inner.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        v.append(inner)
+        v.append(label(name, 'dotname', center=True))
+        b.set_child(v)
+        b.connect('clicked', lambda *_a, hv=hexv: pickc(hv))
+        dots.append((b, hexv))
+        fbox.append(b)
+    # Eigene Farbe: Farbwähler, der Punkt zeigt danach die gewählte Farbe
+    known = {h for _n, h in QS_COLORS}
+    ob = Gtk.Button(tooltip_text='Eigene Farbe')
+    ob.add_css_class('colordot')
+    oin = Gtk.Box(width_request=30, height_request=30, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+    oin.add_css_class('dotfill')
+    oprov = Gtk.CssProvider()
+    oin.get_style_context().add_provider(oprov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    oplus = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=True)
+    oplus.append(icon('plus', TEXT2, 16))
+    oin.append(oplus)
+
+    def own_show(hexv):
+        oprov.load_from_data((f'box {{ background: {hexv}; border-radius: 99px; }}' if hexv else
+                              'box { background: rgba(255,255,255,.7); border-radius: 99px; box-shadow: inset 0 0 0 1.5px rgba(31,43,45,.25); }').encode())
+        oplus.set_visible(not hexv)
+    own = {'v': farbe['v'] if farbe['v'] not in known else None}
+    own_show(own['v'])
+    ov = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    ov.append(oin)
+    ov.append(label('Eigene', 'dotname', center=True))
+    ob.set_child(ov)
+
+    def choose_color(*_a):
+        dlg = Gtk.ColorDialog(title='Farbe', with_alpha=False)
+        init = Gdk.RGBA()
+        init.parse(own['v'] or '#1B8C91')
+
+        def done(d, res):
+            try:
+                c = d.choose_rgba_finish(res)
+            except GLib.Error:
+                return
+            hexv = '#%02X%02X%02X' % (round(c.red * 255), round(c.green * 255), round(c.blue * 255))
+            own['v'] = hexv
+            own_show(hexv)
+            dots[-1] = (ob, hexv)
+            pickc(hexv)
+        dlg.choose_rgba(self, init, None, done)
+    ob.connect('clicked', choose_color)
+    dots.append((ob, own['v'] or '#own'))
+    fbox.append(ob)
+    pickc(farbe['v'])
+    p.body.append(fbox)
+    col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER, width_request=520)
+    col.set_margin_top(14)
+    rows = []
+
+    def rebuild():
+        while (c := col.get_first_child()):
+            col.remove(c)
+        for it in items:
+            col.append(make(it))
+
+    def make(it):
+        r = Gtk.Box(spacing=14)
+        r.add_css_class('flatrow')
+        grip = Gtk.Box(valign=Gtk.Align.CENTER)
+        grip.append(icon('grip', MUTED, 18))
+        r.append(grip)
+        r.append(icon(QS_GLYPH.get(it['id'], 'system'), TEXT2, 18))
+        r.append(text_rows(it['title'], ''))
+        sw = Gtk.Switch(active=it['id'] not in hidden, valign=Gtk.Align.CENTER)
+        if it['id'] in QS_LOCKED:
+            sw.set_sensitive(False)
+            sw.set_active(True)
+        sw.connect('notify::active', lambda s, *_a, i=it['id']: (hidden.discard(i) if s.get_active() else hidden.add(i)))
+        r.append(sw)
+        src = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
+        src.connect('prepare', lambda *_a, i=it['id']: Gdk.ContentProvider.new_for_value(i))
+        grip.add_controller(src)
+        dst = Gtk.DropTarget.new(str, Gdk.DragAction.MOVE)
+
+        def dropped(_t, val, _x, y, target=it['id']):
+            if val == target:
+                return False
+            a = next(x for x in items if x['id'] == val)
+            items.remove(a)
+            idx = next(n for n, x in enumerate(items) if x['id'] == target)
+            items.insert(idx + (1 if y > r.get_height() / 2 else 0), a)
+            rebuild()
+            return True
+        dst.connect('drop', dropped)
+        r.add_controller(dst)
+        return r
+    rebuild()
+    sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+    sc.set_child(col)
+    p.body.append(sc)
+
+    def apply():
+        qs_conf_write([x['id'] for x in items], sorted(hidden), farbe['v'])
+        self.go('home')
+
+    def standard():
+        if os.path.exists(QS_CONF):
+            os.remove(QS_CONF)
+        self.go('home')
+    p.buttons(button('Standard', 'second', standard, 236), button('Übernehmen', 'main', apply, 236))
+    self.put('assist', p)
+
+
+Window.a_quick = a_quick
+
+
 def _start_assist(self, s):
     if s.assist == 'hintergrund' or s.id == 'hintergrund':
         self.a_background()
@@ -1680,6 +1888,10 @@ def _start_assist(self, s):
         self.a_cloud_system()
     elif s.id == 'anmeldehintergrund':
         self.a_login_bg()
+    elif s.id == 'skalierung':
+        self.a_scale()
+    elif s.id == 'schnellmenue':
+        self.a_quick()
     elif s.assist == 'passwortmanager':
         self.flow_pm()
     else:

@@ -81,6 +81,16 @@ textview.logview, textview.logview text { background-color: transparent; color: 
 
 # feine Linien-Symbole (viewBox 0 0 24 24)
 GLYPHS = {
+    'wifi': '<path d="M3 9.5a13 13 0 0 1 18 0M6 13a8.5 8.5 0 0 1 12 0M9.2 16.4a4 4 0 0 1 5.6 0"/><path d="M12 19.5h.01" stroke-width="2.6"/>',
+    'bt': '<path d="M7 7.5l10 9-5 4.5v-18l5 4.5-10 9"/>',
+    'gauge': '<path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="M12 13.5l3.5-3.5"/>',
+    'moon': '<path d="M19 14.5A7.5 7.5 0 1 1 9.5 5a6 6 0 0 0 9.5 9.5z"/>',
+    'contrast': '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M12 8h4.3M12 12h5.5M12 16h4.3"/>',
+    'belloff': '<path d="M6.5 16v-5a5.5 5.5 0 0 1 9.4-3.9M17.5 11v5l1.5 2H8M10 20.5h4M4 4l16 16"/>',
+    'plane': '<path d="M3 13.5l8-2.5V5.5a1 1 0 0 1 2 0V11l8 2.5v2l-8-1.5v4l2 1.5v1.5l-3-1-3 1V19l2-1.5v-4l-8 1.5z"/>',
+    'rotate': '<path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4"/>',
+    'grip': '<path d="M9 7h.01M15 7h.01M9 12h.01M15 12h.01M9 17h.01M15 17h.01" stroke-width="2.6"/>',
+    'a11y': '<circle cx="12" cy="5.2" r="1.6"/><path d="M5.5 8.6c4.3 1.2 8.7 1.2 13 0M12 9.6v4.6M12 14.2l-3 6M12 14.2l3 6"/>',
     'back': '<path d="M15 6l-6 6 6 6"/>',
     'close': '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
     'minimize': '<path d="M6.5 12h11"/>',

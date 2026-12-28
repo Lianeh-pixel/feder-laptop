@@ -2062,6 +2062,295 @@ def autostart_jobs():
     return [Job('user', 'Apps beim Anmelden werden eingestellt', w)]
 
 
+# --- Anzeige (Lia 28.12.): Skalierung 133 % am Laptop-Bildschirm, Barrierefreiheit aus
+SCALE_TARGET = 1.32  # Lia: „Default 132 %“, GNOME bietet je Auflösung nur feste Stufen → nächste (meist 133 %)
+_DC = ('org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig')
+
+
+def disp_state():
+    """Monitore und ihre Anordnung von Mutter. None, wenn nicht erreichbar."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        r = bus.call_sync(_DC[0], _DC[1], _DC[2], 'GetCurrentState', None, None, Gio.DBusCallFlags.NONE, 5000, None).unpack()
+    except GLib.Error:
+        return None
+    serial, monitors, logical, props = r
+    mons = {}
+    for (conn, vendor, product, mserial), modes, mprops in monitors:
+        cur = next((m for m in modes if m[6].get('is-current')), None)
+        if not cur:
+            continue
+        mons[conn] = {'conn': conn, 'name': mprops.get('display-name') or conn, 'builtin': bool(mprops.get('is-builtin')),
+                      'mode': cur[0], 'w': cur[1], 'h': cur[2], 'preferred': cur[4], 'scales': list(cur[5]),
+                      'props': {k: v for k, v in mprops.items() if k in ('color-mode',)}}
+    lms = []
+    for x, y, scale, transform, primary, lmons, lprops in logical:
+        conns = [m[0] for m in lmons if m[0] in mons]
+        if conns:
+            lms.append({'x': x, 'y': y, 'scale': scale, 'transform': transform, 'primary': primary, 'conns': conns})
+    return {'serial': serial, 'mons': mons, 'lms': lms, 'layout': props.get('layout-mode', 1),
+            'global': bool(props.get('global-scale-required'))}
+
+
+def nearest_scale(scales, want):
+    return min(scales, key=lambda s: abs(s - want)) if scales else None
+
+
+def _lm_size(st, lm, scale):
+    m = st['mons'][lm['conns'][0]]
+    w, h = (m['h'], m['w']) if lm['transform'] in (1, 3, 5, 7) else (m['w'], m['h'])
+    if st['layout'] == 2:
+        return w, h
+    return round(w / scale), round(h / scale)
+
+
+def disp_apply(new_scales, method=2):
+    """new_scales: {connector: scale}. Ordnet die Bildschirme neu, damit sie lückenlos nebeneinander bleiben.
+    method 2 = dauerhaft: GNOME fragt dann selbst „Änderungen beibehalten?“ und stellt nach Ablauf zurück."""
+    st = disp_state()
+    if not st:
+        return False, 'Anzeige-Einstellungen nicht erreichbar'
+    lms = st['lms']
+    for lm in lms:
+        lm['new'] = new_scales.get(lm['conns'][0], lm['scale'])
+    if st['global']:
+        g = next(iter(new_scales.values()), None)
+        for lm in lms:
+            lm['new'] = g or lm['scale']
+    old = [_lm_size(st, lm, lm['scale']) for lm in lms]
+    new = [_lm_size(st, lm, lm['new']) for lm in lms]
+    if len(lms) > 1 and st['layout'] != 2:
+        order = sorted(range(len(lms)), key=lambda i: (lms[i]['x'], lms[i]['y']))
+        if len({lm['y'] for lm in lms}) == 1:  # nebeneinander
+            x = 0
+            for i in order:
+                lms[i]['x'], lms[i]['y'] = x, 0
+                x += new[i][0]
+        elif len({lm['x'] for lm in lms}) == 1:  # übereinander
+            y = 0
+            for i in sorted(range(len(lms)), key=lambda i: lms[i]['y']):
+                lms[i]['x'], lms[i]['y'] = 0, y
+                y += new[i][1]
+        else:  # versetzt: x/y nach Kanten umrechnen
+            for i in order:
+                lm = lms[i]
+                lm['x'] = max([lms[j]['x'] + new[j][0] for j in range(len(lms))
+                               if j != i and lms[j]['x'] + old[j][0] <= lm['x'] and old[j][0]] or [0])
+    cfg = [(lm['x'], lm['y'], float(lm['new']), lm['transform'], lm['primary'],
+            [(c, st['mons'][c]['mode'], st['mons'][c]['props']) for c in lm['conns']]) for lm in lms]
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync(_DC[0], _DC[1], _DC[2], 'ApplyMonitorsConfig',
+                      GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})', (st['serial'], method, cfg, {})),
+                      None, Gio.DBusCallFlags.NONE, 10000, None)
+    except GLib.Error as e:
+        return False, 'GNOME hat die Skalierung abgelehnt: ' + (e.message or '').split(':')[-1].strip()
+    return True, ''
+
+
+def chk_skalierung():
+    if TEST:
+        return 'ok'
+    st = disp_state()
+    if not st:
+        return 'passt-nicht'
+    b = next((m for m in st['mons'].values() if m['builtin']), None)
+    if not b:
+        return 'ok' if marked('skalierung') else 'passt-nicht'
+    lm = next((l for l in st['lms'] if b['conn'] in l['conns']), None)
+    if not lm:  # Laptop zugeklappt am Monitor
+        return 'ok' if marked('skalierung') else 'offen'
+    want = nearest_scale(b['scales'], SCALE_TARGET)
+    return 'ok' if marked('skalierung') or (want and abs(lm['scale'] - want) < 0.01) else 'offen'
+
+
+def skalierung_jobs():
+    def work():
+        st = disp_state()
+        if not st:
+            return False, 'Anzeige-Einstellungen nicht erreichbar'
+        b = next((m for m in st['mons'].values() if m['builtin']), None)
+        lm = next((l for l in st['lms'] if b and b['conn'] in l['conns']), None)
+        if not b or not lm:
+            return True, 'Laptop-Bildschirm ist gerade aus'
+        want = nearest_scale(b['scales'], SCALE_TARGET)
+        # eine selbst gewählte Skalierung bleibt (nur GNOMEs Vorgabe oder 100 % wird ersetzt)
+        if abs(lm['scale'] - b['preferred']) > 0.01 and abs(lm['scale'] - 1.0) > 0.01:
+            mark('skalierung')
+            return True, ''
+        if not want or abs(lm['scale'] - want) < 0.01:
+            mark('skalierung')
+            return True, ''
+        ok, msg = disp_apply({b['conn']: want})
+        if ok:
+            mark('skalierung')
+        return ok, msg
+    return [Job('user', 'Skalierung wird gesetzt', work)]
+
+
+A11Y_KEYS = [
+    ('org.gnome.desktop.a11y', 'always-show-universal-access-status', 'false'),
+    ('org.gnome.desktop.a11y.applications', 'screen-reader-enabled', 'false'),
+    ('org.gnome.desktop.a11y.applications', 'screen-keyboard-enabled', 'false'),
+    ('org.gnome.desktop.a11y.applications', 'screen-magnifier-enabled', 'false'),
+    ('org.gnome.desktop.a11y.interface', 'high-contrast', 'false'),
+    ('org.gnome.desktop.a11y.interface', 'show-status-shapes', 'false'),
+    ('org.gnome.desktop.interface', 'text-scaling-factor', '1.0'),
+    ('org.gnome.desktop.interface', 'enable-animations', 'true'),
+    ('org.gnome.desktop.interface', 'overlay-scrolling', 'true'),
+    ('org.gnome.desktop.interface', 'locate-pointer', 'false'),
+    ('org.gnome.desktop.a11y.keyboard', 'enable', 'false'),
+    ('org.gnome.desktop.a11y.keyboard', 'stickykeys-enable', 'false'),
+    ('org.gnome.desktop.a11y.keyboard', 'slowkeys-enable', 'false'),
+    ('org.gnome.desktop.a11y.keyboard', 'bouncekeys-enable', 'false'),
+    ('org.gnome.desktop.a11y.keyboard', 'mousekeys-enable', 'false'),
+    ('org.gnome.desktop.a11y.keyboard', 'togglekeys-enable', 'false'),
+    ('org.gnome.desktop.a11y.mouse', 'secondary-click-enabled', 'false'),
+    ('org.gnome.desktop.a11y.mouse', 'dwell-click-enabled', 'false'),
+    ('org.gnome.desktop.wm.preferences', 'visual-bell', 'false'),
+]  # Zeigergröße bleibt (Lia: 48)
+A11Y_STAND = os.path.join(STATE_DIR, 'barrierefreiheit-vorher.json')
+
+
+def _graw(schema, key):
+    code, out = run(['gsettings', 'get', schema, key], 10)
+    return out.strip() if code == 0 else None
+
+
+def _same(a, b):
+    try:
+        return float(a) == float(b)
+    except (TypeError, ValueError):
+        return a == b
+
+
+def chk_a11y():
+    if TEST:
+        return 'offen'
+    return 'ok' if all(_same(_graw(s, k), v) for s, k, v in A11Y_KEYS if _graw(s, k) is not None) else 'offen'
+
+
+def a11y_jobs():
+    def work():
+        if not os.path.exists(A11Y_STAND):
+            os.makedirs(STATE_DIR, exist_ok=True)
+            json.dump({f'{s} {k}': _graw(s, k) for s, k, _ in A11Y_KEYS}, open(A11Y_STAND, 'w'))
+        for s, k, v in A11Y_KEYS:
+            if _graw(s, k) is not None:
+                gset(s, k, v)
+        return True, ''
+    return [Job('user', 'Barrierefreiheit wird ausgeschaltet', work)]
+
+
+def a11y_undo():
+    def work():
+        try:
+            stand = json.load(open(A11Y_STAND))
+        except (OSError, ValueError):
+            return False, 'Kein gemerkter Zustand'
+        for sk, v in stand.items():
+            if v is not None:
+                s, k = sk.split(' ', 1)
+                gset(s, k, v)
+        os.remove(A11Y_STAND)
+        return True, ''
+    return [Job('user', 'Barrierefreiheit wie vorher', work)]
+
+
+# --- Schnellmenü (Lia 28.12.): eigene Erweiterung, Kacheln in Petrol, ein-/ausblenden, sortieren
+QS_UUID = 'feder-schnellmenue@lianehpixel.github.io'
+QS_SRC = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'schnellmenue')
+QS_DIR = os.path.join(HOME, '.local', 'share', 'gnome-shell', 'extensions', QS_UUID)
+QS_CONF = os.path.join(HOME, '.config', 'feder', 'schnellmenue.json')   # {"order": [...], "hidden": [...]}
+QS_FOUND = os.path.join(STATE_DIR, 'schnellmenue-kacheln.json')        # schreibt die Erweiterung: [{"id","title","icon"}]
+QST_UUID = 'quick-settings-tweaks@qwreey'
+# Kachelfarbe (Lia 28.12.): Feder-Farben, dazu GNOME-Standard (None = Akzentfarbe aus den GNOME-Einstellungen)
+QS_COLORS = [('Petrol', '#1B8C91'), ('Grün', '#23916A'), ('Himbeere', '#BE425F'), ('Ocker', '#B58118'), ('Standard', None)]
+QS_GLYPH = {'NMWirelessToggle': 'wifi', 'NMWiredToggle': 'wifi', 'BluetoothToggle': 'bt', 'NMBluetoothToggle': 'bt',
+            'PowerProfilesToggle': 'gauge', 'NightLightToggle': 'moon', 'DarkModeToggle': 'contrast',
+            'DoNotDisturbToggle': 'belloff', 'KeyboardBrightnessToggle': 'keyboard', 'RfkillToggle': 'plane',
+            'RotationToggle': 'rotate', 'BackgroundAppsToggle': 'apps', 'NMVpnToggle': 'shield', 'NMModemToggle': 'wifi'}
+QS_LOCKED = {'NMWirelessToggle', 'NMWiredToggle'}                       # WLAN/LAN lassen sich nicht ausblenden
+QS_TEST = [('NMWirelessToggle', 'WLAN', 'network-wireless-symbolic'), ('BluetoothToggle', 'Bluetooth', 'bluetooth-active-symbolic'),
+           ('PowerProfilesToggle', 'Energie-Modus', 'power-profile-balanced-symbolic'),
+           ('NightLightToggle', 'Nachtmodus', 'night-light-symbolic'), ('DarkModeToggle', 'Dunkler Stil', 'dark-mode-symbolic'),
+           ('DoNotDisturbToggle', 'Nicht stören', 'notifications-disabled-symbolic'),
+           ('KeyboardBrightnessToggle', 'Tastatur', 'keyboard-brightness-symbolic'),
+           ('RfkillToggle', 'Flugzeugmodus', 'airplane-mode-symbolic'),
+           ('BackgroundAppsToggle', 'Hintergrundanwendungen', 'application-x-executable-symbolic')]
+
+
+def qs_found():
+    if TEST:
+        return [{'id': i, 'title': t, 'icon': ic} for i, t, ic in QS_TEST]
+    try:
+        return [x for x in json.load(open(QS_FOUND)) if isinstance(x, dict) and x.get('id')]
+    except (OSError, ValueError):
+        return []
+
+
+def qs_conf():
+    try:
+        c = json.load(open(QS_CONF))
+        return {'order': list(c.get('order') or []), 'hidden': list(c.get('hidden') or []),
+                'color': c.get('color', QS_COLORS[0][1])}
+    except (OSError, ValueError):
+        return {'order': [], 'hidden': [], 'color': QS_COLORS[0][1]}
+
+
+def qs_conf_write(order, hidden, color):
+    os.makedirs(os.path.dirname(QS_CONF), exist_ok=True)
+    tmp = QS_CONF + '.tmp'
+    json.dump({'version': 1, 'order': order, 'hidden': [h for h in hidden if h not in QS_LOCKED], 'color': color},
+              open(tmp, 'w'))
+    os.replace(tmp, QS_CONF)
+
+
+def chk_schnellmenue():
+    if not os.path.isdir(QS_SRC) and not TEST:
+        return 'passt-nicht'
+    ok = os.path.exists(os.path.join(QS_DIR, 'extension.js')) and QS_UUID in _enabled_exts()
+    if ok and read(os.path.join(QS_DIR, 'extension.js')) != read(os.path.join(QS_SRC, 'extension.js')):
+        return 'update'
+    return 'ok' if ok else 'offen'
+
+
+def schnellmenue_jobs():
+    def work():
+        shutil.rmtree(QS_DIR, ignore_errors=True)
+        shutil.copytree(QS_SRC, QS_DIR)
+        exts = _enabled_exts()
+        if QST_UUID in exts:  # zwei Erweiterungen im selben Menü vertragen sich nicht; „Zurück“ schaltet sie wieder ein
+            mark('qst-war-an')
+            run(['gnome-extensions', 'disable', QST_UUID], 10)
+            exts = [x for x in exts if x != QST_UUID]
+            gset('org.gnome.shell', 'enabled-extensions', '[' + ', '.join(f"'{x}'" for x in exts) + ']')
+        if QS_UUID not in exts:
+            gset('org.gnome.shell', 'enabled-extensions', '[' + ', '.join(f"'{x}'" for x in exts + [QS_UUID]) + ']')
+        run(['gnome-extensions', 'enable', QS_UUID], 10)
+        return True, ''
+    return [Job('user', 'Schnellmenü wird eingerichtet', work)]
+
+
+def schnellmenue_undo():
+    def work():
+        run(['gnome-extensions', 'disable', QS_UUID], 10)
+        exts = [x for x in _enabled_exts() if x != QS_UUID]
+        gset('org.gnome.shell', 'enabled-extensions', '[' + ', '.join(f"'{x}'" for x in exts) + ']')
+        shutil.rmtree(QS_DIR, ignore_errors=True)
+        for f in (QS_CONF, QS_FOUND):
+            if os.path.exists(f):
+                os.remove(f)
+        if marked('qst-war-an') and ext_installed(QST_UUID):
+            exts = _enabled_exts()
+            if QST_UUID not in exts:
+                gset('org.gnome.shell', 'enabled-extensions', '[' + ', '.join(f"'{x}'" for x in exts + [QST_UUID]) + ']')
+            run(['gnome-extensions', 'enable', QST_UUID], 10)
+            mark('qst-war-an', False)
+        return True, ''
+    return [Job('user', 'Schnellmenü wie vorher', work)]
+
+
 def build_steps():
     S = []
     add = S.append
@@ -2230,8 +2519,7 @@ def build_steps():
     add(st)
     add(ext_step('perfection', 'Just Perfection', 'just-perfection-desktop@just-perfection',
                  'Blendet Teile der Oberfläche aus, die du nicht brauchst.'))
-    add(ext_step('quick', 'Quick Settings Tweaks', 'quick-settings-tweaks@qwreey',
-                 'Mehr Ordnung im Schnellmenü oben rechts, nur wenn es passt.'))
+    # 'quick' (Quick Settings Tweaks) entfällt: Schnellmenü macht die eigene Erweiterung
     add(ext_step('tiling', 'Tiling Shell', 'tilingshell@ferrarodomenico.com',
                  'Fenster rasten in festen Bereichen ein, zum Beispiel drei Spalten, nur wenn es passt.'))
     st = Step('uhr', 'Design', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock)
@@ -2253,6 +2541,16 @@ def build_steps():
                             str(cursor_size_now() or 24)])])
     st.undo = lambda: [Job('root', 'Anmeldebildschirm wird zurückgestellt', ['anmeldebildschirm-weg'])]
     add(st)
+    st = Step('schnellmenue', 'Design', 'Schnellmenü', 'A', 'Kacheln in Petrol, ein- und ausblenden, sortieren.',
+              chk_schnellmenue, schnellmenue_jobs, assist='schnellmenue')
+    st.undo = schnellmenue_undo
+    add(st)
+    add(Step('skalierung', 'System', 'Skalierung', 'A', 'Laptop-Bildschirm auf 133 %.', chk_skalierung, skalierung_jobs,
+             assist='skalierung'))
+    st = Step('barrierefreiheit', 'System', 'Barrierefreiheit aus', 'A', 'Alle Hilfen aus, auch große Schrift und das Symbol oben.',
+              chk_a11y, a11y_jobs)
+    st.undo = a11y_undo
+    add(st)
     add(Step('anmeldehintergrund', 'Anmeldung', 'Anmeldebild', 'S', 'Hintergrundbild am Anmeldebildschirm.',
              lambda: 'ok' if os.path.exists(LOGIN_BG_DCONF) or marked('anmeldehintergrund') else 'offen', assist='anmeldehintergrund'))
     return S
@@ -2260,7 +2558,7 @@ def build_steps():
 
 # Schritte, die auf einen anderen warten: Reiter, in dem es weitergeht
 # Erledigte Schritte, die man später noch anpassen möchte: zeigen „Ändern“ statt nur einen Haken
-CHANGEABLE = {'anmeldehintergrund', 'cloudsystem', 'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild',
+CHANGEABLE = {'schnellmenue', 'skalierung', 'anmeldehintergrund', 'cloudsystem', 'passwortmanager', 'autostart', 'mauszeiger', 'diashow', 'cloud', 'hintergrund', 'profilbild',
               'energie', 'webapps', 'dockgroesse'}
 # Was sich nicht sicher einstellen lässt (Start, Verschlüsselung), erscheint in den Einstellungen nur, wenn etwas zu tun ist
 HIDE_WHEN_OK = {'flathub', 'tastatur', 'secureboot', 'wiederherstellung', 'zuklappen'}
