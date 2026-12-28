@@ -531,6 +531,9 @@ WantedBy=default.target
         elif what == 'auth':
             self.flow = {'phase': 1, 'failed': {}, 'queue': []}
             self.a_finger()
+        elif what == 'system-flow':
+            self.flow = {'phase': 3, 'failed': {}, 'queue': []}
+            self.a_cloud_system()
         elif what == 'cloud-flow':
             self.flow = {'phase': 3, 'failed': {}, 'queue': []}
             self.a_cloud()

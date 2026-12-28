@@ -1995,6 +1995,16 @@ def system_copy_jobs(old_dir, new_entry):
     return [Job('user', 'System wird kopiert', work)]
 
 
+def chk_cloudsystem():
+    """Erledigt: „Keine“ gewählt oder „System“ liegt schon in der gewählten Cloud."""
+    c = cloud_choice()
+    if c is None:
+        return 'offen'
+    if not c.get('dir') or os.path.isdir(os.path.join(c['dir'], 'System')):
+        return 'ok'
+    return 'offen'
+
+
 def screens_to_cloud():
     """Feder-Bilder in die Cloud unter System/Screens legen (Lia 28.12.), nur bei eingebundener Cloud,
     einmal je Cloud, nie überschreiben oder löschen."""
@@ -2137,7 +2147,7 @@ def build_steps():
     add(Step('cloud', 'Cloud', 'Cloud einbinden', 'S', 'Verbindet deinen Cloud-Speicher und zeigt ihn als Ordner in Files. Den Anbieter wählst du selbst.',
              chk_cloud, assist='cloud'))
     add(Step('cloudsystem', 'Cloud', 'Cloud für System', 'S', 'In welcher Cloud „System“ liegt. Control, Notes und Tresor richten sich danach.',
-             lambda: 'ok' if cloud_choice() is not None else 'offen', assist='cloudwahl'))
+             chk_cloudsystem, assist='cloudwahl'))
     add(Step('verschluesseln', 'Cloud', 'Tresor', 'S',
              'Legt in deiner Cloud einen verschlüsselten Ordner „Tresor“ an. Die zwei Passwörter bewahrst du in Bitwarden auf.',
              chk_encrypt, assist='verschluesseln'))

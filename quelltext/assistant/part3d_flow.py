@@ -19,10 +19,10 @@ PREP_SUMMARY = {'Design': 'Hintergrund, Mauszeiger, Dock, Symbole, Erweiterungen
                 'System': 'Updates, Tastatur, Startbildschirm, Inter, Zuklappen, Wecken',
                 'Apps': 'Flathub, alle Apps und Web-Apps',
                 'Abschluss': 'Apps beim Anmelden, Feder-Symbole, App-Übersicht ordnen'}
-PHASE_STEPS = {1: ['finger', 'gesicht'], 2: ['passwortmanager', 'bitwarden', 'wiederherstellung'], 3: ['cloud', 'verschluesseln', 'tresor'],
+PHASE_STEPS = {1: ['finger', 'gesicht'], 2: ['passwortmanager', 'bitwarden', 'wiederherstellung'], 3: ['cloud', 'cloudsystem', 'verschluesseln', 'tresor'],
                4: ['secureboot']}
 PHASE_TEXT = ['Design, Energie, System, Apps', 'Finger, Gesicht', 'Passwortmanager, Wiederherstellungsschlüssel',
-              'Cloud einbinden, Tresor', 'Neustart ins BIOS, optional']
+              'Cloud einbinden, System, Tresor', 'Neustart ins BIOS, optional']
 
 # Passwortmanager: Name, Flatpak, Startdatei für „Apps beim Anmelden“
 PASSWORD_MANAGERS = [('Bitwarden', 'com.bitwarden.desktop'), ('1Password', 'com.onepassword.OnePassword'),
@@ -1436,7 +1436,7 @@ _orig_start_assist = Window.start_assist
 def a_cloud_system(self):
     """Wahl der Cloud für „System“ (ohne Kästen wie Web-Apps B)."""
     p = Page(self, back='home')
-    h = label('Cloud für System', 'h1', center=True)
+    h = label('System', 'h1', center=True) if getattr(self, 'flow', None) is not None else label('Cloud für System', 'h1', center=True)
     h.set_margin_top(84)
     p.body.append(h)
     col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER, width_request=520)
@@ -1446,6 +1446,13 @@ def a_cloud_system(self):
         ents = [{'name': 'HiDrive', 'dir': HOME + '/HiDrive', 'unit': 'hidrive-mount.service'},
                 {'name': 'Google Drive', 'dir': HOME + '/GoogleDrive', 'unit': 'gdrive-mount.service'}]
     cur = cloud_choice() or {}
+    flow = getattr(self, 'flow', None) is not None
+    if flow and not cur:
+        mounted = [e for e in ents if os.path.ismount(e['dir']) or TEST]
+        if len(mounted) == 1:
+            cur = dict(mounted[0], neu=True)  # vorausgewählt, ein Klick auf Weiter genügt
+    if flow:
+        p.body.append(label('Back-up · Feder Notes · Icons · Screens · Settings · Installer', 'sub', center=True))
     group = None
     btns = []
     for e in ents + [None]:
@@ -1465,15 +1472,33 @@ def a_cloud_system(self):
         col.append(r)
     p.body.append(col)
 
+    def leave():
+        self.update_home()
+        if flow:
+            self.flow_next()
+        else:
+            self.go('home')
+
+    def make_system(e):
+        if e and os.path.ismount(e['dir']):
+            try:
+                os.makedirs(os.path.join(e['dir'], 'System'), exist_ok=True)
+                screens_to_cloud()
+            except OSError:
+                pass
+
     def apply():
         e = next((e for cb, e in btns if cb.get_active()), 'x')
-        if e == 'x' or (e or {}).get('dir') == cur.get('dir'):
-            return self.go('home')
+        if e == 'x':
+            return leave()
+        if (e or {}).get('dir') == cur.get('dir') and not cur.get('neu'):
+            make_system(e)
+            return leave()
         old = cur.get('dir')
-        if e is None or not old or not os.path.isdir(os.path.join(old, 'System')):
+        if e is None or not old or cur.get('neu') or not os.path.isdir(os.path.join(old, 'System')):
             cloud_choice_write(e)
-            self.update_home()
-            return self.go('home')
+            make_system(e)
+            return leave()
         q = Page(self, back='home')
         t = label('„System“ mitnehmen?', 'h1', center=True)
         t.set_margin_top(110)
@@ -1482,15 +1507,21 @@ def a_cloud_system(self):
 
         def copy():
             stp = Step('systemkopie', 'Cloud', 'System kopieren', 'A', '', lambda: 'offen', lambda: system_copy_jobs(old, e))
-            self.run_steps([stp], back='home')
+            if flow:
+                self.run_steps([stp], after=lambda ok: self.flow_after_run([], ok))
+            else:
+                self.run_steps([stp], back='home')
 
         def nocopy():
             cloud_choice_write(e)
-            self.update_home()
-            self.go('home')
+            make_system(e)
+            leave()
         q.buttons(button('Nicht kopieren', 'second', nocopy, 236), button('Kopieren', 'main', copy, 236))
         self.put('assist', q)
-    p.buttons(button('Abbrechen', 'second', lambda: self.go('home'), 236), button('Übernehmen', 'main', apply, 236))
+    if flow:
+        p.buttons(button('Überspringen', 'second', lambda: self.flow_next(), 236), button('Weiter', 'main', apply, 236))
+    else:
+        p.buttons(button('Abbrechen', 'second', lambda: self.go('home'), 236), button('Übernehmen', 'main', apply, 236))
     self.put('assist', p)
 
 
