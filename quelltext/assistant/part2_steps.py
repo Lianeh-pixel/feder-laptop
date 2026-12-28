@@ -38,7 +38,7 @@ class Step:
         js = self._jobs() if self._jobs else []
         if getattr(self, 'update', False) and self.id in APP_PROCS and js:
             # Lia 28.12.: App vor dem Update schließen, danach wieder öffnen (nur wenn sie offen war)
-            return close_reopen_jobs(self.name.replace('Feder ', ''), APP_PROCS[self.id], js)
+            return close_reopen_jobs(self.name.replace('Feder ', ''), APP_PROCS[self.id], js, self.id)
         return js
 
     @property
@@ -53,6 +53,15 @@ APP_PROCS = {
     'files': ('feder-files',), 'notes': ('feder-note', 'feder_note', 'feder-pad', 'feder_pad'),
     'office': ('feder-office', 'wordcraft', 'gridcraft', 'deckcraft'), 'printer': ('feder-printer',), 'tresor': ('feder-tresor',),
 }
+
+
+# Nur diese dürfen per SIGTERM geschlossen werden: dabei geht nachweislich nichts verloren (kein Text, keine laufende Arbeit).
+# Alle anderen bleiben offen und werden mit „X ist noch offen“ übersprungen (Lia/Koordinator 28.12.).
+SAFE_CLOSE = {'faceid', 'printer'}
+
+
+def safe_to_close(sid, argv):
+    return sid in SAFE_CLOSE or (sid == 'notes' and '--hintergrund' in argv)
 
 
 def find_procs(names):
@@ -107,13 +116,16 @@ def reopen(argvs):
             log(f'Wiederöffnen {argv[0]}: {e}')
 
 
-def close_reopen_jobs(name, names, jobs):
+def close_reopen_jobs(name, names, jobs, sid=''):
     held = {'argv': []}
 
     def close():
         procs = find_procs(names)
         if not procs:
             return True, ''
+        if not all(safe_to_close(sid, a) for _p, a in procs):
+            # könnte Ungespeichertes haben: nicht anfassen, Update überspringen
+            return False, f'{name} ist noch offen'
         held['argv'] = [a for _p, a in procs]
         if not close_procs(procs):
             held['argv'] = []
@@ -137,6 +149,18 @@ def flatpak_running():
         if len(parts) == 2 and parts[0].isdigit():
             apps.setdefault(parts[1], []).append(int(parts[0]))
     return apps
+
+
+def flatpak_name(app_id):
+    """Angezeigter Name einer Flatpak-App (aus ihrem Starter), sonst letzter Teil der ID."""
+    for base in ('/var/lib/flatpak/exports/share/applications', os.path.join(HOME, '.local/share/flatpak/exports/share/applications')):
+        try:
+            m = re.search(r'^Name=(.+)$', open(os.path.join(base, app_id + '.desktop'), encoding='utf-8').read(), re.M)
+            if m:
+                return m.group(1).strip()
+        except OSError:
+            pass
+    return app_id.rsplit('.', 1)[-1]
 
 
 def flatpak_job(app_id, name):
@@ -1078,24 +1102,19 @@ def chk_updates():
 
 def job_updates():
     def flat():
-        # offene Apps mit Update vorher normal schließen und danach wieder öffnen (Lia 28.12.)
+        # Offene Apps mit Update werden nicht geschlossen (könnten Ungespeichertes haben) und übersprungen
         code, out = run(['flatpak', 'remote-ls', '--updates', '--app', '--columns=application'], 120)
         updates = set(out.split()) if code == 0 else set()
-        running = {a: pids for a, pids in flatpak_running().items() if a in updates}
-        closed, still = [], []
-        for app, pids in running.items():
-            if close_procs([(p, None) for p in pids]):
-                closed.append(app)
-            else:
-                still.append(app)
-        cmd = ['flatpak', 'update', '-y', '--noninteractive'] + [a for a in updates if a not in still] if still else \
-            ['flatpak', 'update', '-y', '--noninteractive']
+        still = sorted(a for a in flatpak_running() if a in updates)
+        cmd = ['flatpak', 'update', '-y', '--noninteractive']
+        if still:
+            cmd += sorted(updates - set(still))
         code, out = run_live(cmd, 3600) if not still or len(cmd) > 4 else (0, '')
-        reopen([['flatpak', 'run', a] for a in closed])
         STATE['updates_um'] = time.time()
         save_state(STATE)
         if code == 0 and still:
-            return False, ', '.join(still) + ' ist noch offen'
+            names = [flatpak_name(a) for a in still]
+            return False, ', '.join(names) + (' ist' if len(names) == 1 else ' sind') + ' noch offen'
         return code == 0, out[-300:]
     return [Job('root', 'System wird aktualisiert', ['dnf-upgrade']), Job('user', 'Flatpak-Apps werden aktualisiert', flat)]
 
