@@ -2,8 +2,8 @@
  "dateien": [
   "assistant-1.1.23-installieren.sh",
   "capture-1.0.3-installieren.sh",
-  "control-1.7.13-installieren.sh",
   "control-1.7.14-installieren.sh",
+  "control-1.7.15-installieren.sh",
   "editor-1.0.1-installieren.sh",
   "faceid-1.0.0-installieren.sh",
   "feder-note-1.0.13-1.fc45.noarch.rpm",
