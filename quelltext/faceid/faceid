@@ -12,7 +12,7 @@ from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 import cairo
 
 APP_ID = 'io.github.lianehpixel.FaceID'
-VERSION = '1.1.1'
+VERSION = '1.1.2'
 HELPER = '/usr/libexec/faceid-helper'
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
@@ -242,6 +242,20 @@ def find_ir_cameras():
     return out
 
 
+def log_error():
+    """Fehler der Auswertung nach ~/.cache/faceid/fehler.log schreiben (höchstens 200 KB)."""
+    import traceback
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        path = os.path.join(CACHE_DIR, 'fehler.log')
+        if os.path.exists(path) and os.path.getsize(path) > 200_000:
+            os.remove(path)
+        with open(path, 'a') as f:
+            f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + VERSION + '\n' + traceback.format_exc() + '\n')
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------- Kamera und Erkennung
 class Camera:
     """Liest Bilder der IR-Kamera in einem eigenen Faden und gibt die Kamera beim Schließen sofort frei,
@@ -282,7 +296,7 @@ class Camera:
         if not cap.isOpened():
             GLib.idle_add(self.on_frame, None, {'error': 'Kamera lässt sich nicht öffnen'})
             return
-        times, fails, frames, dark, tries = [], 0, 0, 0, 0
+        times, fails, frames, dark, tries, last_lit = [], 0, 0, 0, 0, 0.0
         try:
             limit = read_config()['dark_threshold']
         except Exception:
@@ -306,17 +320,28 @@ class Camera:
                 # Manche Kameras vergessen das IR-Licht beim Start des Bildstroms: während er läuft erneut einschalten,
                 # einmal nach den ersten Bildern und noch bis zu dreimal, solange das Bild dunkel bleibt.
                 frames += 1
-                hist = cv2.calcHist([gray], [0], None, [8], [0, 256])
+                hist = cv2.calcHist([gray], [0], None, [8], [0, 256]).ravel()
                 total = float(hist.sum()) or 1.0
-                dark = dark + 1 if float(hist[0][0]) / total * 100 > limit else 0
+                is_dark = float(hist[0]) / total * 100 > limit
+                dark = dark + 1 if is_dark else 0
                 if frames == 3 or (dark >= 15 and tries < 3):
                     if frames != 3:
                         tries += 1
                     dark = 0
                     self.light_on()
+                # Die IR-Kamera blinkt: jedes zweite Bild ist ohne Licht. Diese Bilder überspringen (wie Howdy),
+                # außer es kommt länger als 1,5 s gar kein helles Bild, dann „zu dunkel“ zeigen.
+                if not is_dark:
+                    last_lit = now
+                elif now - last_lit < 1.5:
+                    continue
                 info = {'fps': round(len(times) / 2)}
                 if self.analyze:
-                    info.update(self.analyze(frame, gray))
+                    try:
+                        info.update(self.analyze(frame, gray))
+                    except Exception:
+                        log_error()
+                info['brightness'] = round(100 - float(hist[0]) / total * 100)  # immer vom aktuellen Bild
                 GLib.idle_add(self.on_frame, gray, info)
         finally:
             cap.release()
@@ -344,9 +369,9 @@ class Recognizer:
         self.encs = numpy.array(self.encs) if self.encs else None
 
     def brightness(self, gray):
-        hist = self.cv2.calcHist([gray], [0], None, [8], [0, 256])
+        hist = self.cv2.calcHist([gray], [0], None, [8], [0, 256]).ravel()
         total = float(hist.sum()) or 1.0
-        return round(100 - float(hist[0][0]) / total * 100)
+        return round(100 - float(hist[0]) / total * 100)
 
     def __call__(self, frame, gray, want_encoding=False):
         g = self.clahe.apply(gray)

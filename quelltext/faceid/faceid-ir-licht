@@ -104,9 +104,9 @@ def warm_round(cv2, threshold):
             if frames <= 6:
                 continue  # Belichtung kurz anpassen lassen
             gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            hist = cv2.calcHist([gray], [0], None, [8], [0, 256])
+            hist = cv2.calcHist([gray], [0], None, [8], [0, 256]).ravel()
             total = float(hist.sum())
-            if total and hist[0][0] / total * 100 <= threshold:
+            if total and hist[0] / total * 100 <= threshold:
                 bright += 1
                 if bright >= 3:
                     return True
