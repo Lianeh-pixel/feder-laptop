@@ -2940,6 +2940,62 @@ def firefox_jobs():
             Job('user', 'Firefox wird eingerichtet', work), j]
 
 
+# Firefox als Standardbrowser (Lia 29.12., automatisch bei der Einrichtung)
+BROWSER_MIMES = ('x-scheme-handler/http', 'x-scheme-handler/https', 'text/html', 'application/xhtml+xml')
+
+
+def firefox_desktop():
+    for d in ('firefox.desktop', 'org.mozilla.firefox.desktop'):
+        for base in ('/usr/share/applications', '/var/lib/flatpak/exports/share/applications',
+                     os.path.join(HOME, '.local', 'share', 'flatpak', 'exports', 'share', 'applications')):
+            if os.path.exists(os.path.join(base, d)):
+                return d
+    return None
+
+
+def default_browser():
+    """Standard für https laut GNOME (gio), z. B. „org.mozilla.firefox.desktop“."""
+    rc, out = run(['gio', 'mime', 'x-scheme-handler/https'], 10, env=dict(os.environ, LC_ALL='C'))
+    m = re.search(r'^Default application for .*?:\s*(\S+\.desktop)\s*$', out, re.M) if rc == 0 else None
+    return m.group(1) if m else ''
+
+
+def chk_standardbrowser():
+    ff = firefox_desktop()
+    if not ff:
+        return 'hide'
+    return 'ok' if default_browser() == ff else 'offen'
+
+
+def _set_browser(d):
+    for m in BROWSER_MIMES:
+        run(['gio', 'mime', m, d], 10)
+
+
+def standardbrowser_jobs():
+    def w():
+        ff = firefox_desktop()
+        if not ff:
+            return False, 'Firefox fehlt'
+        old = default_browser()
+        if old and old != ff and 'browser_vorher' not in STATE:
+            STATE['browser_vorher'] = old
+            save_state(STATE)
+        _set_browser(ff)
+        return (True, '') if default_browser() == ff else (False, 'Konnte nicht gesetzt werden')
+    return [Job('user', 'Firefox wird Standardbrowser', w)]
+
+
+def standardbrowser_undo():
+    def w():
+        old = STATE.pop('browser_vorher', None)
+        save_state(STATE)
+        if old:
+            _set_browser(old)
+        return True, ''
+    return [Job('user', 'Vorheriger Standardbrowser kommt zurück', w)]
+
+
 def firefox_undo():
     held = {'argv': []}
 
@@ -3035,6 +3091,10 @@ def build_steps():
              assist='bitwarden', open_cmd=open_flatpak('com.bitwarden.desktop')))
     st = Step('firefox', A, 'Firefox', 'A', 'Firefox im Feder-Design.', chk_firefox, firefox_jobs)
     st.undo = firefox_undo
+    add(st)
+    st = Step('standardbrowser', A, 'Firefox als Standardbrowser', 'A', 'Links öffnen sich in Firefox.',
+              chk_standardbrowser, standardbrowser_jobs)
+    st.undo = standardbrowser_undo
     add(st)
     add(Step('brave', A, 'Brave', 'L', 'Browser, auch für die Streaming-Apps.', chk_app('com.brave.Browser', ('brave-browser',)),
              lambda: [Job('root', 'Brave wird installiert', ['brave'])], open_cmd=['brave-browser']))
@@ -3264,6 +3324,6 @@ TEST_STATUS = {
     'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
-    'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'arbeitsflaechen': 'offen', 'profilbild': 'offen',
+    'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'arbeitsflaechen': 'offen', 'standardbrowser': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen', 'schnellmenue': 'ok', 'skalierung': 'ok',
     'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'startbildschirm': 'offen', 'ordnen': 'offen', 'pfeiltasten': 'offen', 'printer': 'offen', 'tiling': 'offen'}
