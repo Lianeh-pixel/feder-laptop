@@ -391,7 +391,7 @@ _DATA = os.environ.get('XDG_DATA_HOME') or os.path.join(HOME, '.local', 'share')
 SYMBOLE_STAND = os.path.join(_DATA, 'lia-symbole')
 LIA_THEME = 'Lia-Symbole'
 LIA_THEME_INDEX = os.path.join(_DATA, 'icons', LIA_THEME, 'index.theme')
-SYMBOLE_FASSUNG = '10'  # Fassung des beiliegenden Skripts; bei neuer Fassung wird „Ausführen“ wieder angeboten
+SYMBOLE_FASSUNG = '11'  # Fassung des beiliegenden Skripts; bei neuer Fassung wird „Ausführen“ wieder angeboten
 SYMBOLE_MARKE = os.path.join(SYMBOLE_STAND, 'assistant-fassung')
 
 
@@ -459,6 +459,10 @@ def symbole_jobs(back=False):
             return False, (out.strip().splitlines() or ['Fehler'])[-1]
         if not back and os.path.isdir(SYMBOLE_STAND):
             open(SYMBOLE_MARKE, 'w').write(SYMBOLE_FASSUNG)
+        try:  # alte Sicherungen konnten die Fensterklasse der Web-Apps zurückdrehen (Dock zeigte Brave)
+            webapps_fix_class()
+        except OSError as e:
+            log(f'Web-Apps nach Symbolen: {e}')
         missing = [l for l in out.splitlines() if l.startswith('Nicht gefunden')]
         return True, missing[0] if missing else ''
     return [Job('user', 'Alte Symbole kommen zurück' if back else 'Symbole werden eingesetzt', work)]
