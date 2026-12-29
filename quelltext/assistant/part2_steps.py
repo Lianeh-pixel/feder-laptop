@@ -1855,6 +1855,66 @@ def arbeitsflaechen_undo():
     return [Job('user', 'Arbeitsflächen werden zurückgestellt', w)]
 
 
+# Ton ohne Knistern (Lia 29.12.): Ausgang nie schlafen lassen, feste 48 kHz und größeres Quantum.
+# Bei Lia hat das Knistern und dumpfen Klang behoben; wirkt ohne Neustart.
+_CFG = os.environ.get('XDG_CONFIG_HOME') or os.path.join(HOME, '.config')
+TON_WP = os.path.join(_CFG, 'wireplumber', 'wireplumber.conf.d', '10-kein-schlaf.conf')
+TON_PW = os.path.join(_CFG, 'pipewire', 'pipewire.conf.d', '10-ton.conf')
+TON_WP_TXT = """# Assistant: Ton ohne Knistern
+monitor.alsa.rules = [
+  {
+    matches = [ { node.name = "~alsa_output.*" } ]
+    actions = {
+      update-props = {
+        session.suspend-timeout-seconds = 0
+        api.alsa.period-size = 1024
+        api.alsa.headroom = 8192
+        audio.rate = 48000
+      }
+    }
+  }
+]
+"""
+TON_PW_TXT = """# Assistant: Ton ohne Knistern
+context.properties = {
+  default.clock.rate = 48000
+  default.clock.allowed-rates = [ 44100 48000 ]
+  default.clock.min-quantum = 1024
+}
+"""
+
+
+def chk_ton():
+    return 'ok' if os.path.exists(TON_WP) and os.path.exists(TON_PW) else 'offen'
+
+
+def _ton_restart():
+    run(['systemctl', '--user', 'restart', 'pipewire', 'pipewire-pulse', 'wireplumber'], 60)
+
+
+def ton_jobs():
+    def w():
+        for f, txt in ((TON_WP, TON_WP_TXT), (TON_PW, TON_PW_TXT)):
+            if not os.path.exists(f):  # vorhandene Datei nicht anfassen
+                os.makedirs(os.path.dirname(f), exist_ok=True)
+                open(f, 'w', encoding='utf-8').write(txt)
+        _ton_restart()
+        return True, ''
+    return [Job('user', 'Ton wird eingestellt', w)]
+
+
+def ton_undo():
+    def w():
+        for f in (TON_WP, TON_PW):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+        _ton_restart()
+        return True, ''
+    return [Job('user', 'Ton wird zurückgestellt', w)]
+
+
 def clock_undo():
     def w():
         gset('org.gnome.desktop.interface', 'clock-show-weekday', 'false')
@@ -3215,6 +3275,9 @@ def build_steps():
     st = Step('uhr', 'Design', 'Uhr mit Wochentag', 'A', 'Zeigt oben Wochentag und Sekunden an.', chk_clock, job_clock)
     st.undo = clock_undo
     add(st)
+    st = Step('ton', 'System', 'Ton ohne Knistern', 'A', 'Lautsprecher bleiben wach, gleichmäßiger Takt.', chk_ton, ton_jobs)
+    st.undo = ton_undo
+    add(st)
     st = Step('arbeitsflaechen', 'Design', 'Workspace nur am Hauptbildschirm', 'A',
               'Beim Wechsel des Workspace bleibt der zweite Bildschirm stehen.', chk_arbeitsflaechen, job_arbeitsflaechen)
     st.undo = arbeitsflaechen_undo
@@ -3325,6 +3388,6 @@ TEST_STATUS = {
     'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
-    'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'arbeitsflaechen': 'offen', 'standardbrowser': 'offen', 'profilbild': 'offen',
+    'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'arbeitsflaechen': 'offen', 'ton': 'offen', 'standardbrowser': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen', 'schnellmenue': 'ok', 'skalierung': 'ok',
     'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'startbildschirm': 'offen', 'ordnen': 'offen', 'pfeiltasten': 'offen', 'printer': 'offen', 'tiling': 'offen'}

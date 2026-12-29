@@ -81,6 +81,7 @@ textview.logview, textview.logview text { background-color: transparent; color: 
 
 # feine Linien-Symbole (viewBox 0 0 24 24)
 GLYPHS = {
+    'speaker': '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
     'wifi': '<path d="M3 9.5a13 13 0 0 1 18 0M6 13a8.5 8.5 0 0 1 12 0M9.2 16.4a4 4 0 0 1 5.6 0"/><path d="M12 19.5h.01" stroke-width="2.6"/>',
     'bt': '<path d="M7 7.5l10 9-5 4.5v-18l5 4.5-10 9"/>',
     'gauge': '<path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="M12 13.5l3.5-3.5"/>',
