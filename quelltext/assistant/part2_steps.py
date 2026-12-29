@@ -391,7 +391,7 @@ _DATA = os.environ.get('XDG_DATA_HOME') or os.path.join(HOME, '.local', 'share')
 SYMBOLE_STAND = os.path.join(_DATA, 'lia-symbole')
 LIA_THEME = 'Lia-Symbole'
 LIA_THEME_INDEX = os.path.join(_DATA, 'icons', LIA_THEME, 'index.theme')
-SYMBOLE_FASSUNG = '9'  # Fassung des beiliegenden Skripts; bei neuer Fassung wird „Ausführen“ wieder angeboten
+SYMBOLE_FASSUNG = '10'  # Fassung des beiliegenden Skripts; bei neuer Fassung wird „Ausführen“ wieder angeboten
 SYMBOLE_MARKE = os.path.join(SYMBOLE_STAND, 'assistant-fassung')
 
 
@@ -471,6 +471,7 @@ WEBAPPS = [  # (Kennung, Name, Adresse, Namen, an denen eine schon vorhandene Br
     ('netflix', 'Netflix', 'https://www.netflix.com/', ('Netflix',)),
     ('primevideo', 'Prime Video', 'https://www.primevideo.com/', ('Prime Video', 'Amazon Prime Video', 'Amazon Prime')),
     ('googlemaps', 'Google Maps', 'https://www.google.com/maps', ('Google Maps',)),
+    ('whatsapp', 'WhatsApp', 'https://web.whatsapp.com/', ('WhatsApp', 'WhatsApp Web')),
 ]
 WEBAPP_DIR = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'webapps')
 
