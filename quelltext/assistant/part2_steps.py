@@ -1907,13 +1907,19 @@ def ton_jobs():
     return [Job('user', 'Ton wird eingestellt', w)]
 
 
+def _ton_body(txt):
+    return [l.strip() for l in txt.splitlines() if l.strip() and not l.strip().startswith('#')]
+
+
 def ton_undo():
     def w():
-        for f in (TON_WP, TON_PW):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
+        for f, txt in ((TON_WP, TON_WP_TXT), (TON_PW, TON_PW_TXT)):
+            # nur entfernen, was Assistant (oder Control, gleicher Inhalt) angelegt hat; geänderte Dateien bleiben
+            if _ton_body(read(f)) == _ton_body(txt):
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
         _ton_restart()
         return True, ''
     return [Job('user', 'Ton wird zurückgestellt', w)]
