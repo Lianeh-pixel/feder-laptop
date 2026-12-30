@@ -111,6 +111,42 @@ CLOSE_OK = set()        # vom Nutzer vor dem Lauf freigegeben („Weiter“): Sc
 _FLATPAK_UPDATES = {}   # zuletzt gefundene Flatpak-Updates, damit der Lauf nicht zweimal sucht
 
 
+# Apps, die im Hintergrund weiterlaufen und sich für ein Update selbst beenden können (gleich wie Control 1.7.24):
+# GAction „ende-fuer-update“ beendet die App nur, wenn kein Fenster sichtbar ist und nichts läuft.
+BG_APPS = {'capture': 'io.github.lianehpixel.FederCapture', 'notes': 'io.github.lianehpixel.FederNote'}
+
+
+def _actions_call(app_id, method, *args):
+    return run(['gdbus', 'call', '--session', '--dest', app_id, '--object-path', '/' + app_id.replace('.', '/'),
+                '--method', 'org.gtk.Actions.' + method, *args], 10)
+
+
+def can_end_for_update(sid):
+    app_id = BG_APPS.get(sid)
+    if not app_id:
+        return False
+    code, out = _actions_call(app_id, 'List')
+    return code == 0 and "'ende-fuer-update'" in out
+
+
+def end_for_update(sid, procs, sec=8):
+    """True, wenn sich die App selbst beendet hat; False: Fenster offen oder Aufnahme läuft."""
+    _actions_call(BG_APPS[sid], 'Activate', 'ende-fuer-update', '[]', '{}')
+    end = time.time() + sec
+    while time.time() < end and any(alive(p) for p, _a in procs):
+        time.sleep(0.3)
+    return not any(alive(p) for p, _a in procs)
+
+
+def background_cmd(sid, argv):
+    """Gleicher Start wie vorher, aber im Hintergrund (ohne Fenster)."""
+    if '--hintergrund' in argv:
+        return list(argv)
+    names = APP_PROCS.get(sid, ())
+    i = next((k for k, x in enumerate(argv) if os.path.basename(x) in names), None)
+    return (argv[:i + 1] if i is not None else [names[0]]) + ['--hintergrund']
+
+
 def safe_to_close(sid, argv):
     return sid in SAFE_CLOSE or (sid == 'notes' and '--hintergrund' in argv)
 
@@ -196,8 +232,8 @@ def open_apps_to_close(steps):
             procs = find_procs(APP_PROCS[s.id])
             if not procs or all(safe_to_close(s.id, a) for _p, a in procs):
                 continue
-            if s.id == 'capture' and any(has_children(pid) for pid, _a in procs):
-                continue  # laufende Aufnahme: nie schließen, wird übersprungen
+            if can_end_for_update(s.id):
+                continue  # beendet sich selbst, nur wenn nichts offen ist; ohne Frage
             out.append((s.id, s.name.replace('Feder ', '')))
         elif s.id in ('firefox', 'firefox-zurueck') and ff_main_procs():
             out.append(('firefox', 'Firefox'))
@@ -210,6 +246,11 @@ def close_reopen_jobs(name, names, jobs, sid=''):
     def close():
         procs = find_procs(names)
         if not procs:
+            return True, ''
+        if can_end_for_update(sid):
+            if not end_for_update(sid, procs):
+                return False, f'{name} ist noch offen'
+            held['argv'] = [background_cmd(sid, a) for _p, a in procs[:1]]
             return True, ''
         if not all(safe_to_close(sid, a) for _p, a in procs):
             # könnte Ungespeichertes haben: nur nach „Weiter“ schließen, laufende Aufnahme nie
