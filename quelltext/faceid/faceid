@@ -12,7 +12,7 @@ from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 import cairo
 
 APP_ID = 'io.github.lianehpixel.FaceID'
-VERSION = '1.1.4'
+VERSION = '1.1.5'
 HELPER = '/usr/libexec/faceid-helper'
 NEU = '/usr/libexec/faceid-neu'  # Freigabe für ein neues Gesicht, jedes Mal neu
 HOME = os.path.expanduser('~')
@@ -1035,14 +1035,12 @@ class Window(Adw.ApplicationWindow):
         GLib.idle_add(lambda: (entry.grab_focus(), entry.set_position(-1), False)[2])
 
     def with_auth(self, btn, fn):
-        """Vor jedem neuen Gesicht: Passwort oder Finger, jedes Mal (keine gemerkte Freigabe).
-        Solange die Abfrage offen ist, hält FaceID die Kamera, damit sie nicht per Gesicht bestätigt wird.
+        """Vor jedem neuen Gesicht eine Abfrage (Gesicht, Finger oder Passwort), jedes Mal (keine gemerkte Freigabe).
         Der freigegebene Prozess wartet und speichert später die Aufnahme."""
         if TEST:
             return fn()
         self.end_new_face()
-        if not self.camera and camera_present():
-            self.camera = Camera(lambda *_: False)
+        self.stop_camera()  # Kamera frei, die Abfrage darf auch per Gesicht bestätigt werden
         btn.set_sensitive(False)
         try:
             proc = subprocess.Popen(['pkexec', NEU], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
