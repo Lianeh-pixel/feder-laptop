@@ -105,10 +105,9 @@ sudo install -D -o root -g root -m644 -t /usr/share/feder-assistant/anmeldebild-
 if [ -d /usr/share/gnome-shell/extensions/feder-anmeldebild@lianehpixel.github.io ] || [ -f /etc/dconf/db/gdm.d/99-feder-assistant ]; then
   sudo /usr/libexec/feder-assistant-helper anmeldebild-auffrischen >/dev/null 2>&1 || true
 fi
-# Firefox-Größe zurück auf Standard (Lia 30.12.): 1.3 in user.js ersetzen, gilt beim nächsten Firefox-Start
+# Firefox-Größe fest 1 (Lia 30.12.): 1.3 bzw. -1.0 (aus 1.1.58) in user.js ersetzen, gilt beim nächsten Firefox-Start
 for f in "$HOME"/.mozilla/firefox/*/user.js "${XDG_CONFIG_HOME:-$HOME/.config}"/mozilla/firefox/*/user.js; do
-  [ -f "$f" ] && grep -q '"layout.css.devPixelsPerPx", "1.3"' "$f" && \
-    sed -i 's/user_pref("layout.css.devPixelsPerPx", "1.3");/user_pref("layout.css.devPixelsPerPx", "-1.0");/' "$f"
+  [ -f "$f" ] && sed -i -E 's/user_pref\("layout\.css\.devPixelsPerPx", "(1\.3|-1\.0)"\);/user_pref("layout.css.devPixelsPerPx", "1.0");/' "$f"
 done
 # Brave-Richtlinie aus 1.1.50 wieder weg (Brave zeigte sonst „Von Organisation verwaltet“)
 if [ -f /etc/brave/policies/managed/feder-assistant.json ]; then
