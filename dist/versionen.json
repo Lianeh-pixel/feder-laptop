@@ -2,10 +2,10 @@
  "dateien": [
   "assistant-1.1.58-installieren.sh",
   "assistant-1.1.59-installieren.sh",
-  "capture-1.0.3-installieren.sh",
   "capture-1.0.4-installieren.sh",
-  "control-1.7.22-installieren.sh",
+  "capture-1.0.5-installieren.sh",
   "control-1.7.23-installieren.sh",
+  "control-1.7.24-installieren.sh",
   "editor-1.0.1-installieren.sh",
   "faceid-1.1.5-installieren.sh",
   "faceid-1.1.6-installieren.sh",
