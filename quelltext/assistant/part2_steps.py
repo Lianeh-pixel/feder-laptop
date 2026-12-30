@@ -2783,13 +2783,13 @@ def schnellmenue_undo():
 
 
 # ---------------------------------------------------------------- Firefox im Feder-Design (Lia 28.12., Skript „Linie“ aus Projekt „Apps“)
-# Theme „Linie“ (unsigniert, nur Fedora-Paket), aktiver Tab unterstrichen, Platz unter Lesezeichen, Konto-Symbol aus, Größe 1.3.
+# Theme „Linie“ (unsigniert, nur Fedora-Paket), aktiver Tab unterstrichen, Platz unter Lesezeichen, Konto-Symbol aus, Größe Standard.
 # Eigene Abschnitte in userChrome.css und user.js stehen zwischen Markierungen; alles andere in den Dateien bleibt.
 FF_DIR = '/usr/lib64/firefox'
 FF_ID = 'linie@lia-themes'
 FF_XPI = f'{FF_DIR}/browser/extensions/{FF_ID}.xpi'
 FF_XPI_SRC = f'/usr/share/feder-assistant/firefox/{FF_ID}.xpi'
-FF_SIZE = '1.3'
+FF_SIZE = '-1.0'  # Firefox-Standard, folgt der Bildschirm-Skalierung (Lia 30.12.: „wieder auf 1“; vorher 1.3)
 FF_BLOCK_CSS = ('/* >>> Feinschliff (Firefox-Themes) */', '/* <<< Feinschliff (Firefox-Themes) */')
 FF_BLOCK_JS = ('// >>> Feinschliff (Firefox-Themes)', '// <<< Feinschliff (Firefox-Themes)')
 FF_CSS = '''/* Aktiver Tab nur unterstrichen */
@@ -2865,9 +2865,13 @@ def _ff_remove_block(path, block):
 
 
 def _ff_user_js(p):
-    """user.js: Stildatei erlauben und Größe 1.3, aber nichts doppelt, was dort schon selbst steht."""
+    """user.js: Stildatei erlauben und Größe (FF_SIZE), aber nichts doppelt, was dort schon selbst steht."""
     u = os.path.join(p, 'user.js')
     own = _ff_strip(read(u), FF_BLOCK_JS)
+    if '"layout.css.devPixelsPerPx"' in own:  # alte Größe 1.3 außerhalb des Abschnitts (Skript aus „Apps“) ersetzen
+        txt = re.sub(r'^\s*user_pref\("layout\.css\.devPixelsPerPx",\s*"1\.3"\);\s*\n?', '', read(u), flags=re.M)
+        open(u, 'w', encoding='utf-8').write(txt)
+        own = _ff_strip(txt, FF_BLOCK_JS)
     lines = []
     if '"toolkit.legacyUserProfileCustomizations.stylesheets"' not in own:
         lines.append('user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n')
@@ -2960,7 +2964,8 @@ def chk_firefox():
     except OSError:
         same = False
     ok = (same and profs and all(
-          _ff_has_block(os.path.join(p, 'chrome', 'userChrome.css'), FF_BLOCK_CSS) and _ff_theme_active(p) for p in profs))
+          _ff_has_block(os.path.join(p, 'chrome', 'userChrome.css'), FF_BLOCK_CSS) and _ff_theme_active(p)
+          and '"layout.css.devPixelsPerPx", "1.3"' not in read(os.path.join(p, 'user.js')) for p in profs))
     if ok:
         return 'ok'
     if marked('firefox') and not fail_reason('firefox'):  # war eingerichtet, z. B. nach einem Firefox-Update kaputt
