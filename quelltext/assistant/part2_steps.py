@@ -237,6 +237,8 @@ def open_apps_to_close(steps):
             out.append((s.id, s.name.replace('Feder ', '')))
         elif s.id in ('firefox', 'firefox-zurueck') and ff_main_procs():
             out.append(('firefox', 'Firefox'))
+        elif s.id in ('bravehintergrund', 'bravehintergrund-zurueck') and brave_main_procs():
+            out.append(('brave', 'Brave'))
     return out
 
 
@@ -780,6 +782,80 @@ def shields_missing():
 
 def brave_running():
     return bool(find_procs(('brave', 'brave-browser', 'brave-browser-stable')))
+
+
+def brave_main_procs():
+    """Brave-Hauptprozess(e), ohne Renderer und Helfer."""
+    return [(p, a) for p, a in find_procs(('brave', 'brave-browser', 'brave-browser-stable')) if not any(x.startswith('--type=') for x in a)]
+
+
+# Brave nicht im Hintergrund weiterlaufen lassen (Lia 30.12.: Einfügen ging erst nach komplettem Beenden wieder).
+# Wert background_mode.enabled in „Local State“; Brave schreibt die Datei beim Beenden, darum nur bei geschlossenem Brave.
+def _brave_local_state():
+    d = brave_profile()
+    return os.path.join(d, 'Local State') if d else None
+
+
+def brave_bg_enabled():
+    f = _brave_local_state()
+    try:
+        return json.load(open(f, encoding='utf-8')).get('background_mode', {}).get('enabled', True) is not False
+    except (OSError, ValueError, TypeError, AttributeError):
+        return True
+
+
+def chk_bravehintergrund():
+    if not brave_cmd():
+        return 'wartet'
+    return 'ok' if not brave_bg_enabled() else 'offen'
+
+
+def _brave_bg_jobs(enable):
+    held = {'open': False}
+
+    def close():
+        procs = brave_main_procs()
+        if not procs:
+            return True, ''
+        if 'brave' not in CLOSE_OK:
+            return False, 'Brave ist noch offen'
+        held['open'] = True
+        if not close_procs(procs, 30) or brave_running():
+            time.sleep(2)
+            if brave_running():
+                return False, 'Brave ist noch offen'
+        return True, ''
+
+    def work():
+        f = _brave_local_state()
+        if not f:
+            return False, 'Brave fehlt'
+        data = {}
+        if os.path.exists(f):
+            try:
+                data = json.load(open(f, encoding='utf-8'))
+            except (OSError, ValueError):
+                return False, 'Brave-Einstellungen nicht lesbar'
+            shutil.copy2(f, f + '.vor-assistant')
+        else:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+        data.setdefault('background_mode', {})['enabled'] = enable
+        tmp = f + '.feder-tmp'
+        with open(tmp, 'w', encoding='utf-8') as fh:
+            json.dump(data, fh, separators=(',', ':'))
+        os.replace(tmp, f)
+        return True, ''
+
+    def again():
+        if held['open']:
+            b = brave_cmd()
+            if b:
+                reopen([b + ['--restore-last-session']])  # Tabs und Web-Apps wie vorher
+        return True, ''
+    j = Job('user', 'Brave wieder öffnen', again)
+    j.always = True
+    return [Job('user', 'Brave wird geschlossen', close),
+            Job('user', 'Brave wird eingestellt', work), j]
 
 
 def shields_set():
@@ -3218,6 +3294,10 @@ def build_steps():
     add(Step('webapps', A, 'Web-Apps', 'A',
              'YouTube, Crunchyroll, Netflix, Prime Video und Google Maps als Apps mit Symbol, sie laufen in Brave.',
              chk_webapps, webapps_job))
+    st = Step('bravehintergrund', A, 'Brave nicht im Hintergrund', 'A', 'Brave beendet sich ganz, wenn alle Fenster zu sind.',
+              chk_bravehintergrund, lambda: _brave_bg_jobs(False))
+    st.undo = lambda: _brave_bg_jobs(True)
+    add(st)
     add(Step('claude', A, 'Claude', 'L', 'Desktop-App von Claude, installiert mit dem Skript claude-desktop-rpm.',
              chk_app(None, ('claude-desktop',), ('claude-desktop', 'claude-desktop-rpm')), claude_job, open_cmd=['claude-desktop']))
     add(Step('discord', A, 'Discord', 'L', 'Chat und Sprache.', chk_app('com.discordapp.Discord', ('discord',)),
@@ -3412,7 +3492,7 @@ SYMBOLSCHRIFT = ('papirus', 'symbole', 'inter')
 DESIGNOPT = ('perfection', 'tiling')
 APPUEBERSICHT = ('ordnen', 'uebersicht')
 HIDE_IN_SETTINGS = {'bitwarden', 'papirus', 'symbole', 'inter', 'perfection', 'tiling', 'dockzahlen', 'ordnen', 'uebersicht', 'profilbild'}  # steckt in der Zeile Passwortmanager (Öffnen, Entsperren)
-WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Apps', 'dockzahlen': 'Design', 'dockfarbe': 'Design', 'dockhide': 'Design', 'dockmulti': 'Design'}
+WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Apps', 'bravehintergrund': 'Apps', 'dockzahlen': 'Design', 'dockfarbe': 'Design', 'dockhide': 'Design', 'dockmulti': 'Design'}
 
 CATS = ['Anmeldung', 'Design', 'Apps', 'Cloud', 'System']
 
@@ -3444,6 +3524,6 @@ TEST_STATUS = {
     'discord': 'ok', 'control': 'offen', 'faceid': 'offen', 'files': 'ok', 'notes': 'offen', 'office': 'offen',
     'tresor': 'wartet', 'proton': 'ok', 'steam': 'offen', 'chiaki': 'opt', 'cloud': 'ok', 'verschluesseln': 'offen',
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
-    'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'arbeitsflaechen': 'offen', 'ton': 'offen', 'standardbrowser': 'offen', 'profilbild': 'offen',
+    'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'arbeitsflaechen': 'offen', 'ton': 'offen', 'bravehintergrund': 'offen', 'standardbrowser': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen', 'schnellmenue': 'ok', 'skalierung': 'ok',
     'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'startbildschirm': 'offen', 'ordnen': 'offen', 'pfeiltasten': 'offen', 'printer': 'offen', 'tiling': 'offen'}
