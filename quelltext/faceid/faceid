@@ -12,8 +12,9 @@ from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango, GdkPixbuf
 import cairo
 
 APP_ID = 'io.github.lianehpixel.FaceID'
-VERSION = '1.1.3'
+VERSION = '1.1.4'
 HELPER = '/usr/libexec/faceid-helper'
+NEU = '/usr/libexec/faceid-neu'  # Freigabe für ein neues Gesicht, jedes Mal neu
 HOME = os.path.expanduser('~')
 USER = os.environ.get('USER') or os.path.basename(HOME)
 CONF_DIR = os.path.join(HOME, '.config', 'faceid')
@@ -741,6 +742,7 @@ class Window(Adw.ApplicationWindow):
         self.cfg = read_config() if not TEST else {'certainty': 3.5, 'dark_threshold': 60, 'abort_if_lid_closed': False, 'device_path': CAMERA_LINK}
         self.busy = False
         self.last_seen, self.last_seen_busy = None, False
+        self.neu_proc = None
 
         frame = Gtk.Overlay()
         frame.add_css_class('frame')
@@ -780,6 +782,8 @@ class Window(Adw.ApplicationWindow):
     # ---------- Navigation
     def show(self, name, widget, back=None):
         self.stop_camera()
+        if name != 'capture':
+            self.end_new_face()
         old = self.stack.get_child_by_name(name)
         if old:
             old.set_name('')
@@ -1031,24 +1035,45 @@ class Window(Adw.ApplicationWindow):
         GLib.idle_add(lambda: (entry.grab_focus(), entry.set_position(-1), False)[2])
 
     def with_auth(self, btn, fn):
-        """Erst Passwort (bzw. Finger), dann Kamera. Die Freigabe gilt danach auch fürs Speichern."""
+        """Vor jedem neuen Gesicht: Passwort oder Finger, jedes Mal (keine gemerkte Freigabe).
+        Solange die Abfrage offen ist, hält FaceID die Kamera, damit sie nicht per Gesicht bestätigt wird.
+        Der freigegebene Prozess wartet und speichert später die Aufnahme."""
         if TEST:
             return fn()
-        self.stop_camera()  # Kamera frei, falls die Abfrage das Gesicht nutzt
+        self.end_new_face()
+        if not self.camera and camera_present():
+            self.camera = Camera(lambda *_: False)
         btn.set_sensitive(False)
+        try:
+            proc = subprocess.Popen(['pkexec', NEU], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True)
+        except Exception as e:
+            btn.set_sensitive(True)
+            return self.failed(1, str(e))
 
         def work():
-            code, out = helper('auth')
-            GLib.idle_add(done, code, out)
+            first = proc.stdout.readline().strip()
+            GLib.idle_add(done, first)
 
-        def done(code, out):
+        def done(first):
             btn.set_sensitive(True)
-            if code == 0:
+            if first == 'bereit':
+                self.neu_proc = proc
                 fn()
             else:
-                self.failed(code, out)
+                code = proc.wait()
+                self.failed(code, first)
             return False
         threading.Thread(target=work, daemon=True).start()
+
+    def end_new_face(self):
+        """Wartenden Freigabe-Prozess beenden (Aufnahme abgebrochen)."""
+        proc, self.neu_proc = self.neu_proc, None
+        if proc and proc.poll() is None:
+            try:
+                proc.stdin.close()
+            except Exception:
+                pass
 
     # ---------- 5 · Aufnahme
     def show_capture(self, name, after, cancel):
@@ -1115,8 +1140,17 @@ class Window(Adw.ApplicationWindow):
             with open(tmp, 'w') as f:
                 json.dump({'label': name, 'encodings': st['encs']}, f)
 
+            proc, self.neu_proc = self.neu_proc, None
+
             def work():
-                code, out = helper('model-add', tmp)
+                if proc and proc.poll() is None:
+                    try:
+                        out, _ = proc.communicate(tmp + '\n', timeout=120)
+                        code = proc.returncode
+                    except Exception as e:
+                        code, out = 1, str(e)
+                else:
+                    code, out = helper('model-add', tmp)
                 GLib.idle_add(done, code, out)
 
             def done(code, out):

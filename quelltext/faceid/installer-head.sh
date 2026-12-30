@@ -17,7 +17,7 @@ if [ "${1:-}" = "--entfernen" ]; then
   say "FaceID entfernen"
   rm -f "$BIN" "$APPS/$APPID.desktop" "$ICONS/$APPID.svg"
   sudo systemctl disable faceid-ir-licht.service 2>/dev/null || true
-  sudo rm -f /usr/libexec/faceid-helper /usr/share/polkit-1/actions/$APPID.policy \
+  sudo rm -f /usr/libexec/faceid-helper /usr/libexec/faceid-neu /usr/share/polkit-1/actions/$APPID.policy \
     /usr/libexec/faceid-ir-licht /etc/systemd/system/faceid-ir-licht.service /etc/udev/rules.d/71-faceid-ir-licht.rules
   sudo systemctl daemon-reload 2>/dev/null || true
   sudo udevadm control --reload-rules 2>/dev/null || true
@@ -42,6 +42,7 @@ install -m644 "$WORK/$APPID.svg" "$ICONS/$APPID.svg"
 
 say "Helfer einrichten (Passwort, Finger oder Gesicht, falls gefragt)"
 sudo install -o root -g root -m755 "$WORK/faceid-helper" /usr/libexec/faceid-helper
+sudo install -o root -g root -m755 "$WORK/faceid-neu" /usr/libexec/faceid-neu
 sudo install -o root -g root -m644 "$WORK/$APPID.policy" /usr/share/polkit-1/actions/$APPID.policy
 
 say "IR-Licht beim Anstecken und nach der Bereitschaft"
@@ -49,7 +50,7 @@ sudo install -o root -g root -m755 "$WORK/faceid-ir-licht" /usr/libexec/faceid-i
 sudo install -o root -g root -m644 "$WORK/faceid-ir-licht.service" /etc/systemd/system/faceid-ir-licht.service
 sudo install -o root -g root -m644 "$WORK/71-faceid-ir-licht.rules" /etc/udev/rules.d/71-faceid-ir-licht.rules
 if command -v restorecon >/dev/null; then
-  sudo restorecon /usr/libexec/faceid-helper /usr/libexec/faceid-ir-licht /etc/systemd/system/faceid-ir-licht.service \
+  sudo restorecon /usr/libexec/faceid-helper /usr/libexec/faceid-neu /usr/libexec/faceid-ir-licht /etc/systemd/system/faceid-ir-licht.service \
     /etc/udev/rules.d/71-faceid-ir-licht.rules 2>/dev/null || true
 fi
 sudo systemctl daemon-reload

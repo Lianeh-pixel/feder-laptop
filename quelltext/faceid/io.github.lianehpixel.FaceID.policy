@@ -14,4 +14,15 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/faceid-helper</annotate>
   </action>
+  <action id="io.github.lianehpixel.FaceID.neu">
+    <description>Neues Gesicht anlegen</description>
+    <message>FaceID möchte ein neues Gesicht anlegen.</message>
+    <icon_name>io.github.lianehpixel.FaceID</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/faceid-neu</annotate>
+  </action>
 </policyconfig>

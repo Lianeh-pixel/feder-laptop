@@ -1,0 +1,14 @@
+#!/usr/bin/python3
+# FaceID: neues Gesicht speichern. Wird über pkexec VOR der Aufnahme gestartet (eigene Polkit-Aktion ohne
+# gemerkte Freigabe), wartet dann auf den Pfad der fertigen Aufnahme und übergibt ihn an den Helfer.
+# Leere Eingabe oder geschlossene Leitung = abgebrochen.
+import os, sys
+
+if 'PKEXEC_UID' not in os.environ:
+    print('Bitte über pkexec starten.')
+    sys.exit(2)
+print('bereit', flush=True)
+line = sys.stdin.readline().strip()
+if not line:
+    sys.exit(1)
+os.execv('/usr/libexec/faceid-helper', ['/usr/libexec/faceid-helper', 'model-add', line])
