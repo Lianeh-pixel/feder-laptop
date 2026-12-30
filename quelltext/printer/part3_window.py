@@ -1,6 +1,46 @@
 
 
 # ================================================================ Fenster
+
+# ---------------------------------------------------------------- Vollbild
+# Im großen Fenster (Vollbild, maximiert) wird die Seite als Ganzes größer
+# gezeichnet: gleicher Aufbau wie im Mini-Fenster, nur größer (bis 1,6-fach).
+import math
+from gi.repository import Gsk
+
+
+class ZoomBin(Gtk.Widget):
+    def __init__(self, child, base_w, base_h, max_scale=1.6):
+        super().__init__(hexpand=True, vexpand=True)
+        self.base_w, self.base_h, self.max_scale = base_w, base_h, max_scale
+        self.child = child
+        child.set_parent(self)
+        self.scale = 1.0
+
+    def do_measure(self, orientation, for_size):
+        mn, nat, _a, _b = self.child.measure(orientation, -1)
+        return mn, nat, -1, -1
+
+    def do_size_allocate(self, w, h, baseline):
+        s = min(w / self.base_w, h / self.base_h, self.max_scale)
+        s = math.floor(s * 20) / 20
+        if s < 1.15:
+            s = 1.0
+        self.scale = s
+        if s == 1.0:
+            self.child.allocate(w, h, baseline, None)
+            return
+        self.child.allocate(int(w / s), int(h / s), -1, Gsk.Transform().scale(s, s))
+
+    def do_snapshot(self, snap):
+        self.snapshot_child(self.child, snap)
+
+    def do_dispose(self):
+        if self.child:
+            self.child.unparent()
+            self.child = None
+
+
 class Window(Adw.ApplicationWindow):
     def __init__(self, app, open_file=None):
         super().__init__(application=app, title='Printer', default_width=1000, default_height=720)
@@ -27,7 +67,7 @@ class Window(Adw.ApplicationWindow):
         bg.set_draw_func(draw_background)
         frame.set_child(bg)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=200)
-        frame.add_overlay(self.stack)
+        frame.add_overlay(ZoomBin(self.stack, 1000, 720))
         head = Gtk.Box(spacing=6, halign=Gtk.Align.START, valign=Gtk.Align.START, margin_top=18, margin_start=31)
         self.back = Gtk.Button(tooltip_text='Zurück')
         self.back.set_child(icon('back', 'text', 18))

@@ -2,8 +2,8 @@
 # Tresor – Installation
 #   bash feder-tresor-installieren.sh            installieren oder aktualisieren
 #   bash feder-tresor-installieren.sh --entfernen  wieder entfernen
-# Die App öffnet und schließt den verschlüsselten HiDrive-Ordner ~/Tresor
-# (rclone-Remote „tresor:“). Den Remote richtest du vorher mit rclone config ein.
+# Die App öffnet und schließt den verschlüsselten Cloud-Ordner ~/Tresor
+# (rclone-Remote „tresor:“, angelegt in Assistant unter „Cloud“).
 set -euo pipefail
 
 APP_ID=io.github.lianehpixel.FederTresor
@@ -49,7 +49,7 @@ if [ "${1:-}" = "--entfernen" ]; then
   sudo rm -f "$CHECK" "$POLICY" "$LOGIND"
   gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
   update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
-  gruen "Die App „Tresor“ ist entfernt. Deine Dateien auf HiDrive bleiben unberührt."
+  gruen "Die App „Tresor“ ist entfernt. Deine Dateien in der Cloud bleiben unberührt."
   echo "Die Einstellungen in $CONF kannst du bei Bedarf selbst löschen."
   exit 0
 fi
@@ -71,8 +71,8 @@ RCLONE="$(command -v rclone)"
 mkdir -p "$(dirname "$BIN")" "$(dirname "$ICON")" "$(dirname "$DESKTOP")" "$(dirname "$AUTOSTART")" "$CONF"
 cat > "$BIN" <<'EOF_APP'
 #!/usr/bin/python3
-# Tresor – öffnet und schließt den verschlüsselten HiDrive-Tresor (rclone crypt) per Klick.
-# Teil der Feder-Familie. Läuft ohne Internetdienste außer HiDrive, alles lokal.
+# Tresor – öffnet und schließt den verschlüsselten Cloud-Ordner (rclone crypt „tresor:“) per Klick.
+# Teil der Feder-Familie. Läuft lokal; der Tresor bleibt in der Cloud, in der er angelegt wurde.
 
 import json
 import math
@@ -90,7 +90,7 @@ gi.require_version('PangoCairo', '1.0')
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 APP_ID = 'io.github.lianehpixel.FederTresor'
-VERSION = '1.0.0'
+VERSION = '1.0.2'
 HOME = os.path.expanduser('~')
 MOUNT = os.path.join(HOME, 'Tresor')
 CONF_DIR = os.path.join(GLib.get_user_config_dir(), 'feder-tresor')
@@ -209,7 +209,7 @@ class Tresor:
         self.einst = lade_einstellungen()
         if demo:
             self.zustand = {'zu': 'zu', 'offen': 'offen', 'offen-ohne-zeit': 'offen',
-                            'schliessen': 'schliessen', 'einstellungen': 'zu'}.get(demo, 'zu')
+                            'schliessen': 'schliessen', 'einstellungen': 'zu', 'leer': 'zu'}.get(demo, 'zu')
             self.ausstehend = 2 if demo == 'schliessen' else 0
             if demo == 'offen-ohne-zeit':
                 self.einst['ohne_nutzung'] = False
@@ -223,6 +223,22 @@ class Tresor:
             self._beim_oeffnen()
 
     # -- Abfragen
+    def eingerichtet(self):
+        """Gibt es den rclone-Remote „tresor:“? Ohne ihn zeigt die App nur einen Hinweis."""
+        if self.demo:
+            return self.demo != 'leer'
+        if self.zustand != 'zu':
+            return True
+        pfad = os.environ.get('RCLONE_CONFIG') or os.path.join(GLib.get_user_config_dir(), 'rclone', 'rclone.conf')
+        try:
+            with open(pfad, encoding='utf-8', errors='replace') as f:
+                inhalt = f.read()
+        except OSError:
+            return False
+        if inhalt.startswith('# Encrypted rclone configuration'):
+            return True   # verschlüsselt: nicht lesbar, also annehmen, dass er da ist
+        return any(z.strip() == '[tresor]' for z in inhalt.splitlines())
+
     def ist_offen(self):
         try:
             r = Gio.Subprocess.new(['systemctl', '--user', 'is-active', '--quiet', SERVICE],
@@ -245,7 +261,7 @@ class Tresor:
 
     # -- Öffnen
     def oeffnen(self):
-        if self.zustand != 'zu':
+        if self.zustand != 'zu' or not self.eingerichtet():
             return
         self.fehler = ''
         self.zustand = 'pruefen'
@@ -288,8 +304,7 @@ class Tresor:
             self.zustand = 'offen'
             self._beim_oeffnen()
         else:
-            self._fehlschlag('Der Tresor ließ sich nicht öffnen. Ist HiDrive erreichbar? '
-                             'Mehr dazu: journalctl --user -u ' + SERVICE)
+            self._fehlschlag('Öffnen hat nicht geklappt. Ist die Cloud erreichbar?')
             if err:
                 print(err, file=sys.stderr)
         self.app.aktualisieren()
@@ -339,7 +354,7 @@ class Tresor:
         return False
 
     def _uploads(self):
-        """Zahl der Dateien, die rclone noch zu HiDrive hochladen muss."""
+        """Zahl der Dateien, die rclone noch in die Cloud hochladen muss."""
         try:
             env = dict(z.strip().split('=', 1) for z in open(RC_ENV) if '=' in z)
             req = urllib.request.Request(RC_URL + 'vfs/stats', data=b'{}', method='POST',
@@ -743,19 +758,59 @@ def rundknopf(icon, hinweis):
     return b
 
 
+
+# ---------------------------------------------------------------- Vollbild
+# Im großen Fenster (Vollbild, maximiert) wird die Seite als Ganzes größer
+# gezeichnet: gleicher Aufbau wie im Mini-Fenster, nur größer (bis 1,6-fach).
+import math
+from gi.repository import Gsk
+
+
+class ZoomBin(Gtk.Widget):
+    def __init__(self, child, base_w, base_h, max_scale=1.6):
+        super().__init__(hexpand=True, vexpand=True)
+        self.base_w, self.base_h, self.max_scale = base_w, base_h, max_scale
+        self.child = child
+        child.set_parent(self)
+        self.scale = 1.0
+
+    def do_measure(self, orientation, for_size):
+        mn, nat, _a, _b = self.child.measure(orientation, -1)
+        return mn, nat, -1, -1
+
+    def do_size_allocate(self, w, h, baseline):
+        s = min(w / self.base_w, h / self.base_h, self.max_scale)
+        s = math.floor(s * 20) / 20
+        if s < 1.15:
+            s = 1.0
+        self.scale = s
+        if s == 1.0:
+            self.child.allocate(w, h, baseline, None)
+            return
+        self.child.allocate(int(w / s), int(h / s), -1, Gsk.Transform().scale(s, s))
+
+    def do_snapshot(self, snap):
+        self.snapshot_child(self.child, snap)
+
+    def do_dispose(self):
+        if self.child:
+            self.child.unparent()
+            self.child = None
+
+
 class Fenster(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title='Tresor')
         self.app = app
         self.set_default_size(900, 540)
-        self.set_resizable(False)
+        self.set_size_request(900, 540)
         self.add_css_class('ft-window')
         self.connect('close-request', self._verstecken)
 
         self.stapel = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=180)
         self.stapel.add_named(self._hauptseite(), 'haupt')
         self.stapel.add_named(self._einstellungsseite(), 'einstellungen')
-        self.set_content(self.stapel)
+        self.set_content(ZoomBin(self.stapel, 900, 540))
 
     def _verstecken(self, *a):
         self.set_visible(False)
@@ -932,22 +987,23 @@ class Fenster(Adw.ApplicationWindow):
         t = self.app.tresor
         z = t.zustand
         texte = {
-            'zu': ('Verschlossen', t.fehler or 'Deine Dateien liegen verschlüsselt auf HiDrive. '
-                   'Zum Öffnen reicht dein Gesicht oder dein Finger.'),
-            'pruefen': ('Verschlossen', 'Schau kurz in die Kamera. Klappt das nicht, geht auch dein '
-                        'Finger oder dein Passwort.'),
-            'oeffnen': ('Verschlossen', 'Der Tresor wird geöffnet …'),
-            'offen': ('Geöffnet', 'Du findest deine Dateien jetzt in Files unter „Tresor“.'),
+            'zu': ('Verschlossen', t.fehler or 'Deine Dateien liegen verschlüsselt in der Cloud.'),
+            'pruefen': ('Verschlossen', 'Schau kurz in die Kamera.'),
+            'oeffnen': ('Verschlossen', 'Wird geöffnet …'),
+            'offen': ('Geöffnet', 'In Files unter „Tresor“.'),
             'schliessen': ('Wird verschlossen',
-                           ('Noch %d %s zu HiDrive hochgeladen. Bitte den Laptop so lange nicht zuklappen.'
+                           ('Noch %d %s hochgeladen.'
                             % (t.ausstehend, 'Datei wird' if t.ausstehend == 1 else 'Dateien werden'))
-                           if t.ausstehend else 'Einen Moment, der Tresor wird verschlossen …'),
+                           if t.ausstehend else 'Einen Moment …'),
         }[z]
+        leer = z == 'zu' and not t.eingerichtet()
+        if leer:
+            texte = ('Kein Tresor', 'Anlegen in Assistant unter „Cloud“.')
         self.ueberschrift.set_label(texte[0])
         self.text.set_label(texte[1])
         self.text.set_max_width_chars(30 if z == 'offen' else 46)
         zu = z in ('zu', 'pruefen', 'oeffnen')
-        self.k_oeffnen.set_visible(zu)
+        self.k_oeffnen.set_visible(zu and not leer)
         self.k_oeffnen.set_sensitive(z == 'zu')
         self.k_oeffnen.lab.set_label({'pruefen': 'Gesicht wird erkannt …',
                                       'oeffnen': 'Wird geöffnet …'}.get(z, 'Tresor öffnen'))
@@ -996,7 +1052,7 @@ class App(Adw.Application):
             self.hold()            # läuft weiter, damit das automatische Schließen klappt
             self.gehalten = True
         if '--hintergrund' in args:
-            if self.tresor.einst['nach_anmelden'] and self.tresor.zustand == 'zu':
+            if self.tresor.einst['nach_anmelden'] and self.tresor.zustand == 'zu' and self.tresor.eingerichtet():
                 self._fenster().present()
                 self.tresor.oeffnen()
             return 0
@@ -1035,11 +1091,11 @@ cat > "$DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Tresor
-Comment=Verschlüsselten HiDrive-Ordner öffnen und schließen
+Comment=Verschlüsselten Cloud-Ordner öffnen und schließen
 Exec=$BIN
 Icon=$APP_ID
 Categories=Utility;Security;
-Keywords=Tresor;HiDrive;rclone;verschlüsselt;
+Keywords=Tresor;Cloud;HiDrive;rclone;verschlüsselt;
 StartupNotify=true
 EOF
 cat > "$AUTOSTART" <<EOF
@@ -1065,7 +1121,7 @@ chmod 600 "$CONF/rc.env"
 mkdir -p "$(dirname "$UNIT")" "$MOUNT"
 NEU_UNIT="$(cat <<EOF
 [Unit]
-Description=Tresor (verschlüsselter HiDrive-Ordner)
+Description=Tresor (verschlüsselter Cloud-Ordner)
 After=network-online.target
 Wants=network-online.target
 
@@ -1139,8 +1195,5 @@ sudo systemctl reload systemd-logind 2>/dev/null || true
 
 echo
 gruen "Die App „Tresor“ ist installiert."
-if ! "$RCLONE" listremotes 2>/dev/null | grep -qx 'tresor:'; then
-  hinweis "Hinweis: Der rclone-Remote „tresor:“ fehlt noch. Richte erst den Tresor ein (rclone config), dann klappt das Öffnen."
-fi
 echo "Du findest die App im App-Menü unter „Tresor“. Ab der nächsten Anmeldung läuft sie im Hintergrund mit."
 echo "Entfernen: bash $(basename "$0") --entfernen"

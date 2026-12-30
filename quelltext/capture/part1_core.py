@@ -14,7 +14,7 @@ from gi.repository import Gtk, Adw, GLib, Gio, Gdk, GObject, Pango, PangoCairo, 
 import cairo
 
 APP_ID = 'io.github.lianehpixel.FederCapture'
-VERSION = '1.0.3'
+VERSION = '1.0.4'
 HOME = os.path.expanduser('~')
 CONF_DIR = os.path.join(HOME, '.config', 'feder-capture')
 CONF_FILE = os.path.join(CONF_DIR, 'einstellungen.json')

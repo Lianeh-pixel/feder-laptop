@@ -3,15 +3,18 @@
   "assistant-1.1.58-installieren.sh",
   "assistant-1.1.59-installieren.sh",
   "capture-1.0.3-installieren.sh",
+  "capture-1.0.4-installieren.sh",
   "control-1.7.22-installieren.sh",
   "control-1.7.23-installieren.sh",
   "editor-1.0.1-installieren.sh",
-  "faceid-1.1.4-installieren.sh",
   "faceid-1.1.5-installieren.sh",
+  "faceid-1.1.6-installieren.sh",
   "feder-note-1.0.14-1.fc45.noarch.rpm",
+  "feder-note-1.0.15-1.fc45.noarch.rpm",
   "files-1.0.17-installieren.sh",
   "printer-1.0.1-installieren.sh",
-  "tresor-1.0.0-installieren.sh",
-  "tresor-1.0.1-installieren.sh"
+  "printer-1.0.2-installieren.sh",
+  "tresor-1.0.1-installieren.sh",
+  "tresor-1.0.2-installieren.sh"
  ]
 }
