@@ -5,7 +5,7 @@
 PHASES = [('Preparation', PETROL), ('Authentication', GREEN), ('Credentials', OCHER), ('Cloud Integration', PETROL),
           ('Secure Boot', RASP)]
 PREP_GROUPS = [
-    ('Design', ['hintergrund', 'mauszeiger', 'dock', 'dockhide', 'leiste', 'dockfarbe', 'uebersicht', 'pfeiltasten', 'dockzahlen',
+    ('Design', ['hintergrund', 'mauszeiger', 'dock', 'dockhide', 'leiste', 'dockfarbe', 'uebersicht', 'pfeiltasten', 'vollbildruhe', 'dockzahlen',
                 'perfection', 'tiling', 'uhr', 'arbeitsflaechen', 'papirus', 'schnellmenue']),
     ('Energie', ['energie', 'akku', 'akkuprozent']),
     ('System', ['updates', 'ton', 'tastatur', 'startbildschirm', 'inter', 'skalierung', 'barrierefreiheit', 'zuklappen', 'wecken']),
@@ -791,7 +791,7 @@ def konfig_detail(self, s):
         return ', '.join(n for wid, n, _u, _k in all_webapps() if webapp_on(wid)) or 'Keine'
     if s.status == 'passt-nicht':
         return {'skalierung': 'Kein Laptop-Bildschirm', 'schnellmenue': 'Fehlt in dieser Version',
-                'pfeiltasten': 'Fehlt in dieser Version'}.get(s.id, 'Passt nicht zu deiner GNOME-Version')
+                'pfeiltasten': 'Fehlt in dieser Version', 'vollbildruhe': 'Fehlt in dieser Version'}.get(s.id, 'Passt nicht zu deiner GNOME-Version')
     return ''
 
 
@@ -799,7 +799,7 @@ WAIT_TEXT = {'tresor': 'Tresor unter Cloud', 'webapps': 'Brave', 'bravehintergru
              'dockhide': 'Dash to Dock', 'dockmulti': 'Dash to Dock'}
 SECTIONS = {
     'Design': [('Hintergrund und Zeiger', ['hintergrund', 'diashow', 'mauszeiger']),
-                 ('Dock', ['dock', 'dockgroesse', 'dockhide', 'dockmulti', 'dockfarbe', 'dockzahlen']),
+                 ('Dock', ['dock', 'dockgroesse', 'dockhide', 'vollbildruhe', 'dockmulti', 'dockfarbe', 'dockzahlen']),
                  ('Oberfläche', ['leiste', 'schnellmenue', 'appuebersicht', 'pfeiltasten', 'arbeitsflaechen', 'uhr', 'symbolschrift', 'designopt'])],
     'Apps': [('Allgemein', ['flathub', 'standardbrowser', 'autostart', 'webapps', 'bravehintergrund']),
              ('Feder-Apps', ['capture', 'control', 'editor', 'faceid', 'files', 'notes', 'office', 'printer', 'tresor']),
@@ -815,7 +815,7 @@ SECTIONS = {
 STEP_GLYPH = {
     'hintergrund': 'image', 'diashow': 'image', 'mauszeiger': 'pointer', 'dock': 'apps', 'dockhide': 'apps', 'dockmulti': 'monitor',
     'dockfarbe': 'brush', 'dockzahlen': 'apps', 'dockgroesse': 'apps', 'leiste': 'monitor', 'uebersicht': 'search', 'uhr': 'history', 'arbeitsflaechen': 'monitor', 'papirus': 'star',
-    'symbole': 'feather', 'ordnen': 'apps', 'pfeiltasten': 'keyboard', 'startbildschirm': 'lock', 'perfection': 'brush', 'quick': 'system', 'tiling': 'monitor',
+    'symbole': 'feather', 'ordnen': 'apps', 'pfeiltasten': 'keyboard', 'vollbildruhe': 'monitor', 'startbildschirm': 'lock', 'perfection': 'brush', 'quick': 'system', 'tiling': 'monitor',
     'flathub': 'download', 'ton': 'speaker', 'bravehintergrund': 'power', 'standardbrowser': 'out', 'autostart': 'power', 'webapps': 'apps', 'updates': 'download', 'energie': 'power', 'akku': 'battery',
     'akkuprozent': 'battery', 'skalierung': 'monitor', 'barrierefreiheit': 'a11y', 'symbolschrift': 'feather', 'designopt': 'brush', 'appuebersicht': 'apps', 'schnellmenue': 'system', 'zuklappen': 'devices', 'wecken': 'plug', 'tastatur': 'keyboard', 'secureboot': 'shield',
     'inter': 'feather', 'finger': 'finger', 'gesicht': 'face', 'profilbild': 'image', 'anmeldebild': 'lock',
@@ -930,6 +930,7 @@ APP_TIPS = {
     'dockmulti': 'Dock auf jedem Bildschirm', 'dockfarbe': 'Dock passt sich dem Bild an',
     'dockzahlen': 'Keine Zahlen auf den Dock-Symbolen', 'leiste': 'Leiste oben erscheint erst am oberen Rand',
     'ordnen': 'Apps sinnvoll auf Seiten verteilen', 'pfeiltasten': 'In der Übersicht mit ← und → den Workspace wechseln',
+    'vollbildruhe': 'Bei Vollbild Dock und Übersicht nur per Super-Taste',
     'uebersicht': 'Weicher, dunkler Hintergrund in der App-Übersicht', 'uhr': 'Uhr oben mit Wochentag und Sekunden',
     'arbeitsflaechen': 'Zweiter Bildschirm bleibt beim Wechsel stehen',
     'papirus': 'Einheitliche App-Symbole', 'symbole': 'Neue Symbole für viele Apps',
@@ -2142,7 +2143,8 @@ SEARCH_WORDS = {
     'dockmulti': 'monitor bildschirme dock', 'dockfarbe': 'farbe dock transparent', 'dockzahlen': 'zahlen badges benachrichtigungen',
     'leiste': 'obere leiste panel oben ausblenden', 'uhr': 'zeit datum wochentag sekunden', 'ton': 'ton audio lautsprecher knistern knacken sound', 'bravehintergrund': 'brave hintergrund beenden einfügen zwischenablage', 'standardbrowser': 'browser standard links firefox internet', 'arbeitsflaechen': 'workspace arbeitsfläche monitor bildschirm zweiter hauptbildschirm', 'inter': 'schrift schriftart font',
     'papirus': 'icons symbole', 'symbole': 'icons app-symbole papierkorb downloads', 'ordnen': 'app-übersicht ordner sortieren',
-    'pfeiltasten': 'tastatur pfeiltasten übersicht arbeitsfläche workspace wechseln', 'uebersicht': 'unscharf blur übersicht weicher hintergrund',
+    'pfeiltasten': 'tastatur pfeiltasten übersicht arbeitsfläche workspace wechseln',
+    'vollbildruhe': 'vollbild maximiert dock übersicht maus unten rand heiße ecke super taste', 'uebersicht': 'unscharf blur übersicht weicher hintergrund',
     'energie': 'akku strom bereitschaft ruhezustand bildschirm aus', 'akku': 'batterie laden 80 prozent schonen',
     'akkuprozent': 'batterie prozent anzeige', 'zuklappen': 'deckel monitor dock', 'wecken': 'aufwecken dock anstecken',
     'updates': 'aktualisieren dnf flatpak system', 'tastatur': 'layout deutsch start festplatte passwort',

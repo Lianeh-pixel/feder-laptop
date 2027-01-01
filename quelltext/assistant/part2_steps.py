@@ -1399,6 +1399,43 @@ def pfeil_undo():
         return True, ''
     return [Job('user', 'Pfeiltasten in der Übersicht wie vorher', work)]
 
+# --- Ruhe im Vollbild (eigene kleine Erweiterung, Lia 1.1.2027): bei maximiertem Fenster oder Vollbild
+# blendet die Maus unten kein Dock ein und keine heiße Ecke öffnet die Übersicht; Super-Taste bleibt.
+VOLL_UUID = 'feder-vollbild-ruhe@lianehpixel.github.io'
+VOLL_SRC = os.path.join(HOME, '.local', 'share', 'feder-assistant', 'vollbild')
+VOLL_DIR = os.path.join(HOME, '.local', 'share', 'gnome-shell', 'extensions', VOLL_UUID)
+
+
+def chk_voll():
+    if not os.path.isdir(VOLL_SRC) and not TEST:
+        return 'passt-nicht'
+    ok = os.path.exists(os.path.join(VOLL_DIR, 'extension.js')) and VOLL_UUID in _enabled_exts()
+    if ok and read(os.path.join(VOLL_DIR, 'extension.js')) != read(os.path.join(VOLL_SRC, 'extension.js')):
+        return 'update'
+    return 'ok' if ok else 'offen'
+
+
+def voll_jobs():
+    def work():
+        shutil.rmtree(VOLL_DIR, ignore_errors=True)
+        shutil.copytree(VOLL_SRC, VOLL_DIR)
+        exts = _enabled_exts()
+        if VOLL_UUID not in exts:
+            gset('org.gnome.shell', 'enabled-extensions', '[' + ', '.join(f"'{x}'" for x in exts + [VOLL_UUID]) + ']')
+        run(['gnome-extensions', 'enable', VOLL_UUID], 10)
+        return True, ''
+    return [Job('user', 'Ruhe im Vollbild wird eingerichtet', work)]
+
+
+def voll_undo():
+    def work():
+        run(['gnome-extensions', 'disable', VOLL_UUID], 10)
+        exts = [x for x in _enabled_exts() if x != VOLL_UUID]
+        gset('org.gnome.shell', 'enabled-extensions', '[' + ', '.join(f"'{x}'" for x in exts) + ']')
+        shutil.rmtree(VOLL_DIR, ignore_errors=True)
+        return True, ''
+    return [Job('user', 'Dock und Übersicht im Vollbild wie vorher', work)]
+
 # --- Dock immer ausblenden: kommt nur, wenn die Maus an den unteren Rand geht
 DOCKHIDE_KEYS = {'intellihide': 'false', 'autohide': 'true', 'dock-fixed': 'false', 'require-pressure-to-show': 'false'}
 DOCKHIDE_STAND = os.path.join(STATE_DIR, 'dock-ausblenden-vorher.json')
@@ -3391,6 +3428,11 @@ def build_steps():
               chk_pfeil, pfeil_jobs)
     st.undo = pfeil_undo
     add(st)
+    st = Step('vollbildruhe', 'Design', 'Ruhe im Vollbild', 'A',
+              'Bei maximierten Fenstern und Vollbild öffnen Dock und Übersicht nicht per Maus, nur mit der Super-Taste. Wirkt nach dem Ab- und Anmelden.',
+              chk_voll, voll_jobs)
+    st.undo = voll_undo
+    add(st)
     st = Step('uebersicht', 'Design', 'Ruhige App-Übersicht', 'A',
               'Zeichnet den Hintergrund nur in der App-Übersicht stark weich und dunkelt ihn ab, damit Symbole und Schrift gut lesbar sind. Dock, obere Leiste und Desktop bleiben, wie sie sind.',
               chk_uebersicht, uebersicht_jobs)
@@ -3526,4 +3568,4 @@ TEST_STATUS = {
     'hintergrund': 'ok', 'diashow': 'ok', 'mauszeiger': 'ok', 'papirus': 'offen', 'dock': 'offen',
     'perfection': 'offen', 'quick': 'offen', 'uhr': 'offen', 'arbeitsflaechen': 'offen', 'ton': 'offen', 'bravehintergrund': 'offen', 'standardbrowser': 'offen', 'profilbild': 'offen',
     'symbole': 'ok', 'anmeldebild': 'offen', 'schnellmenue': 'ok', 'skalierung': 'ok',
-    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'startbildschirm': 'offen', 'ordnen': 'offen', 'pfeiltasten': 'offen', 'printer': 'offen', 'tiling': 'offen'}
+    'akku': 'offen', 'capture': 'offen', 'editor': 'offen', 'webapps': 'offen', 'dockzahlen': 'offen', 'uebersicht': 'offen', 'dockfarbe': 'offen', 'dockhide': 'offen', 'leiste': 'offen', 'autostart': 'offen', 'akkuprozent': 'offen', 'wiederherstellung': 'offen', 'secureboot': 'offen', 'startbildschirm': 'offen', 'ordnen': 'offen', 'pfeiltasten': 'offen', 'vollbildruhe': 'offen', 'printer': 'offen', 'tiling': 'offen'}

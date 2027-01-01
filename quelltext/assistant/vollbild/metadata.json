@@ -1,0 +1,6 @@
+{
+  "uuid": "feder-vollbild-ruhe@lianehpixel.github.io",
+  "name": "Ruhe im Vollbild",
+  "description": "Bei Vollbild und maximierten Fenstern öffnen weder Dock noch Übersicht per Maus. Übersicht per Super-Taste. Teil von Feder Assistant.",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51", "52"]
+}

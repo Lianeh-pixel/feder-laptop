@@ -55,6 +55,7 @@ install -m644 "$WORK/symbole.tar.gz" "$DATA/symbole.tar.gz"
 install -m755 "$WORK/dock/feder-dockfarbe.py" "$DATA/feder-dockfarbe.py"
 install -m755 "$WORK/uebersicht-ordnen.py" "$DATA/uebersicht-ordnen.py"
 rm -rf "$DATA/pfeiltasten" && cp -r "$WORK/pfeiltasten" "$DATA/pfeiltasten"
+rm -rf "$DATA/vollbild" && cp -r "$WORK/vollbild" "$DATA/vollbild"
 rm -rf "$DATA/schnellmenue" && cp -r "$WORK/schnellmenue" "$DATA/schnellmenue"
 # Schnellmenü schon eingerichtet: neue Fassung gleich einsetzen. GNOME lädt sie erst nach dem Ab- und Anmelden,
 # deshalb schaltet ein einmaliger Autostart sie dann ein (die alte Fassung ließ das Dock blinken, 1.1.42).
