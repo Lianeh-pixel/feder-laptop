@@ -43,6 +43,7 @@ WEB = {
     "Netflix": ("Netflix", ["feder-web-netflix"], ["Netflix"]),
     "Prime Video": ("Prime Video", ["feder-web-primevideo"], ["Prime Video", "Amazon Prime Video", "Amazon Prime"]),
     "Google Maps": ("Google Maps", ["feder-web-googlemaps"], ["Google Maps"]),
+    "WhatsApp": ("WhatsApp", ["feder-web-whatsapp", "feder-web-whatsappweb"], ["WhatsApp", "WhatsApp Web"]),
     "Discord": ("Discord", ["com.discordapp.Discord", "discord", "feder-web-discord"], ["Discord"]),
     "Claude": ("Claude", ["com.anthropic.Claude", "claude-desktop"], ["Claude"]),
 }
@@ -94,6 +95,30 @@ def with_icon(lines, icon):
     return result
 
 
+def restore_icon(path, backup):
+    with open(backup, encoding="utf-8") as f:
+        old = [l for l in f.read().splitlines() if l.startswith("Icon=") or l.startswith("Icon[")]
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    out, done, main = [], False, False
+    for l in lines:
+        if l.startswith("["):
+            if main and not done:
+                out += old
+                done = True
+            main = l.strip() == "[Desktop Entry]"
+        if main and (l.startswith("Icon=") or l.startswith("Icon[")):
+            if not done:
+                out += old
+                done = True
+            continue
+        out.append(l)
+    if main and not done:
+        out += old
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + "\n")
+
+
 def undo():
     if not os.path.exists(MANIFEST):
         return False
@@ -104,6 +129,13 @@ def undo():
             with open(item["file"], encoding="utf-8") as f:
                 if not any(l.startswith("Icon=") and "lia-" in l for l in f):
                     continue  # inzwischen von einem anderen Programm neu geschrieben
+        if item["file"].endswith(".desktop") and item["backup"] and os.path.exists(item["backup"]) \
+                and os.path.exists(item["file"]):
+            # Nur das Bild zurückstellen: alles andere im Starter kann inzwischen verbessert worden sein
+            # (z. B. Fensterklasse der Web-Apps); die alte Kopie würde das sonst wieder zurückdrehen.
+            restore_icon(item["file"], item["backup"])
+            os.remove(item["backup"])
+            continue
         if os.path.exists(item["file"]):
             os.remove(item["file"])
         if item["backup"] and os.path.exists(item["backup"]):
@@ -131,9 +163,9 @@ def install(source):
     with open(MANIFEST, "w", encoding="utf-8") as f:
         json.dump(items, f)
     with open(THEME_DIR + "/index.theme", "w", encoding="utf-8") as f:
-        f.write("[Icon Theme]\nName=%s\nComment=Lias App-Symbole\nInherits=%s,hicolor\nDirectories=scalable/apps\n\n"
+        f.write("[Icon Theme]\nName=Feder Symbole\nComment=App-Symbole\nInherits=%s,hicolor\nDirectories=scalable/apps\n\n"
                 "[scalable/apps]\nContext=Applications\nSize=128\nMinSize=8\nMaxSize=1024\nType=Scalable\n"
-                % (THEME, previous))
+                % (previous,))
 
     def override(path, app_id, icon):
         """Starter mit festem Bildpfad: Kopie im Benutzerordner, die auf das Thema verweist."""

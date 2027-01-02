@@ -804,7 +804,7 @@ SECTIONS = {
     'Apps': [('Allgemein', ['flathub', 'standardbrowser', 'autostart', 'webapps', 'bravehintergrund']),
              ('Feder-Apps', ['capture', 'control', 'editor', 'faceid', 'files', 'notes', 'office', 'printer', 'tresor']),
              ('Weitere Apps', ['firefox', 'brave', 'claude', 'discord', 'proton', 'steam', 'chiaki'])],
-    'System': [('Updates', ['updates']), ('Anzeige und Ton', ['skalierung', 'barrierefreiheit', 'ton']), ('Energie', ['energie', 'akku', 'akkuprozent', 'zuklappen', 'wecken']),
+    'System': [('Anzeige und Ton', ['skalierung', 'barrierefreiheit', 'ton']), ('Energie', ['energie', 'akku', 'akkuprozent', 'zuklappen', 'wecken']),
                ('Start und Sicherheit', ['tastatur', 'startbildschirm', 'secureboot'])],
     'Anmeldung': [('Entsperren', ['finger', 'gesicht']), ('Passwörter', ['passwortmanager', 'bitwarden', 'wiederherstellung']),
                   ('Design', ['anmeldebild', 'anmeldehintergrund'])],  # Lia 28.12.: Passwortmanager unter Anmeldung

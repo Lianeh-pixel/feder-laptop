@@ -3533,7 +3533,7 @@ OLD_NAMES = {}
 SYMBOLSCHRIFT = ('papirus', 'symbole', 'inter')
 DESIGNOPT = ('perfection', 'tiling')
 APPUEBERSICHT = ('ordnen', 'uebersicht')
-HIDE_IN_SETTINGS = {'bitwarden', 'papirus', 'symbole', 'inter', 'perfection', 'tiling', 'dockzahlen', 'ordnen', 'uebersicht', 'profilbild'}  # steckt in der Zeile Passwortmanager (Öffnen, Entsperren)
+HIDE_IN_SETTINGS = {'bitwarden', 'papirus', 'symbole', 'inter', 'perfection', 'tiling', 'dockzahlen', 'ordnen', 'uebersicht', 'profilbild', 'updates'}  # steckt in der Zeile Passwortmanager (Öffnen, Entsperren)
 WAITS_FOR = {'tresor': 'Cloud', 'webapps': 'Apps', 'bravehintergrund': 'Apps', 'dockzahlen': 'Design', 'dockfarbe': 'Design', 'dockhide': 'Design', 'dockmulti': 'Design'}
 
 CATS = ['Anmeldung', 'Design', 'Apps', 'Cloud', 'System']
